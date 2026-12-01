@@ -2,6 +2,8 @@
 
 A real, login-free ranked-choice (Instant-Runoff Voting) group poll app deployed as a single **Cloudflare Worker + SQLite Durable Object** (matching [Quorum](../quorum-lemmascript) and [Folio](../folio-lemmascript)), built from day 1 on **LemmaScript** + **`lemmascript-quint`** + **Quint**.
 
+Try the deployed app: [Runoff](https://runoff-lemmascript.namin.workers.dev).
+
 Create a poll, share the link, let everyone drag/click to rank options, and watch live Instant-Runoff rounds eliminate lowest-ranked choices and transfer votes to next preferences — backed by Dafny proofs, Quint simulation, **TLC exhaustive model checking**, and `lemmascript-quint/connect` MBT.
 
 ## Run & Deploy

@@ -27,8 +27,8 @@ module tally_contracts {
     ranking.foldl({ _found: false, _val: "" }, (_acc, h) => if (_acc._found) _acc else if (((h != "") and not((h).in(eliminated)))) { _found: true, _val: h } else _acc)._val
 
   pure def firstActiveChoice_ensures(ranking: List[str], eliminated: Set[str], res: str): bool =
-    (((res == "") implies 0.to((ranking.length() - 1)).forall(i => ((ranking[i]).in(eliminated) or (ranking[i] == ""))))) and
-    (((res != "") implies (not((res).in(eliminated)) and 0.to((ranking.length() - 1)).exists(i => ((ranking[i] == res))))))
+    (((res == "") implies ranking.indices().forall(i => ((ranking[i]).in(eliminated) or (ranking[i] == ""))))) and
+    (((res != "") implies (not((res).in(eliminated)) and ranking.indices().exists(i => ((ranking[i] == res))))))
 
   pure def countVotesFor(ballots: List[Ballot], eliminated: Set[str], candidate: str): int =
     ballots.foldl(0, (_acc, _el) => {
@@ -71,7 +71,7 @@ module tally_contracts {
     ((res >= 0))
 
   pure def ballotConservation_requires(candidates: List[str], ballots: List[Ballot], eliminated: Set[str]): bool =
-    (0.to((candidates.length() - 1)).forall(i => (candidates[i] != ""))) and (0.to((candidates.length() - 1)).forall(i => (i + 1).to((candidates.length() - 1)).forall(j => (candidates[i] != candidates[j])))) and (0.to((ballots.length() - 1)).forall(b => 0.to((ballots[b].ranking.length() - 1)).forall(k => candidates.indices().exists(_idx => (candidates[_idx] == ballots[b].ranking[k])))))
+    (candidates.indices().forall(i => (candidates[i] != ""))) and (candidates.indices().forall(i => (i + 1).to((candidates.length() - 1)).forall(j => (candidates[i] != candidates[j])))) and (ballots.indices().forall(b => ballots[b].ranking.indices().forall(k => candidates.indices().exists(_idx => (candidates[_idx] == ballots[b].ranking[k])))))
 
   pure def ballotConservation(candidates: List[str], ballots: List[Ballot], eliminated: Set[str]): bool =
     ((countExhausted(ballots, eliminated) + sumActiveVotes(candidates, ballots, eliminated)) == ballots.length())
@@ -95,10 +95,10 @@ module tally_contracts {
     Set(true, false).filter(_r => isMajority_ensures(votes, activeVotes, _r))
 
   pure def canAcceptBallot(status: PollStatus, voterId: str, ranking: List[str], validCandidates: Set[str]): bool =
-    ((((status == "open") and (voterId != "")) and (ranking.length() > 0)) and 0.to((ranking.length() - 1)).forall(i => (ranking[i]).in(validCandidates)))
+    ((((status == "open") and (voterId != "")) and (ranking.length() > 0)) and ranking.indices().forall(i => (ranking[i]).in(validCandidates)))
 
   pure def canAcceptBallot_ensures(status: PollStatus, voterId: str, ranking: List[str], validCandidates: Set[str], res: bool): bool =
-    ((res == ((((status == "open") and (voterId != "")) and (ranking.length() > 0)) and 0.to((ranking.length() - 1)).forall(i => (ranking[i]).in(validCandidates)))))
+    ((res == ((((status == "open") and (voterId != "")) and (ranking.length() > 0)) and ranking.indices().forall(i => (ranking[i]).in(validCandidates)))))
 
   // Nondeterministic oracle: ALL return values permitted by canAcceptBallot's LemmaScript contract
   pure def canAcceptBallot_valid(status: PollStatus, voterId: str, ranking: List[str], validCandidates: Set[str]): Set[bool] =
@@ -125,11 +125,11 @@ module tally_contracts {
     (((res == (-1)) or ((0 <= res) and (res < ballots.length())))) and
     (((res >= 0) implies (ballots[res].voterId == voterId))) and
     (((res >= 0) implies 0.to((res - 1)).forall(j => (ballots[j].voterId != voterId)))) and
-    (((res == (-1)) implies 0.to((ballots.length() - 1)).forall(j => (ballots[j].voterId != voterId))))
+    (((res == (-1)) implies ballots.indices().forall(j => (ballots[j].voterId != voterId))))
 
   // Nondeterministic oracle: ALL return values permitted by findVoter's LemmaScript contract
   pure def findVoter_valid(ballots: List[Ballot], voterId: str): Set[int] =
-    Set((-1)).union(0.to((ballots.length() - 1))).filter(_r => findVoter_ensures(ballots, voterId, _r))
+    Set((-1)).union(ballots.indices()).filter(_r => findVoter_ensures(ballots, voterId, _r))
 
   // Contract-backed selector (unique when findVoter's contract is uniquely determining)
   pure def findVoter(ballots: List[Ballot], voterId: str): int =
@@ -141,7 +141,7 @@ module tally_contracts {
   pure def replaceBallotAt_ensures(ballots: List[Ballot], idx: int, updated: Ballot, res: List[Ballot]): bool =
     ((res.length() == ballots.length())) and
     ((res[idx] == updated)) and
-    (0.to((ballots.length() - 1)).forall(j => ((((j != idx))) implies ((res[j] == ballots[j])))))
+    (ballots.indices().forall(j => ((((j != idx))) implies ((res[j] == ballots[j])))))
 
   pure def upsertBallot_requires(ballots: List[Ballot], voterId: str, ranking: List[str]): bool =
     ((voterId != ""))
@@ -149,7 +149,7 @@ module tally_contracts {
   pure def upsertBallot_ensures(ballots: List[Ballot], voterId: str, ranking: List[str], res: List[Ballot]): bool =
     (((findVoter(ballots, voterId) >= 0) implies (res.length() == ballots.length()))) and
     (((findVoter(ballots, voterId) == (-1)) implies (res.length() == (ballots.length() + 1)))) and
-    (0.to((res.length() - 1)).exists(i => ((res[i].voterId == voterId)) and ((res[i].ranking == ranking))))
+    (res.indices().exists(i => ((res[i].voterId == voterId)) and ((res[i].ranking == ranking))))
 
   pure def findMajorityFrom_requires(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], activeVotes: int, idx: int): bool =
     ((0 <= idx)) and ((idx <= candidates.length()))
@@ -172,11 +172,11 @@ module tally_contracts {
     (((res == (-1)) or ((0 <= res) and (res < candidates.length())))) and
     (((res >= 0) implies (not((candidates[res]).in(eliminated)) and isMajority(countVotesFor(ballots, eliminated, candidates[res]), activeVotes)))) and
     (((res >= 0) implies 0.to((res - 1)).forall(j => ((candidates[j]).in(eliminated) or not(isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))))) and
-    (((res == (-1)) implies 0.to((candidates.length() - 1)).forall(j => ((candidates[j]).in(eliminated) or not(isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes))))))
+    (((res == (-1)) implies candidates.indices().forall(j => ((candidates[j]).in(eliminated) or not(isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes))))))
 
   // Nondeterministic oracle: ALL return values permitted by findMajorityWinner's LemmaScript contract
   pure def findMajorityWinner_valid(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], activeVotes: int): Set[int] =
-    Set((-1)).union(0.to((candidates.length() - 1))).filter(_r => findMajorityWinner_ensures(candidates, ballots, eliminated, activeVotes, _r))
+    Set((-1)).union(candidates.indices()).filter(_r => findMajorityWinner_ensures(candidates, ballots, eliminated, activeVotes, _r))
 
   // Contract-backed selector (unique when findMajorityWinner's contract is uniquely determining)
   pure def findMajorityWinner(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], activeVotes: int): int =
@@ -203,23 +203,23 @@ module tally_contracts {
   pure def findLowestActive_ensures(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], res: int): bool =
     (((res == (-1)) or ((0 <= res) and (res < candidates.length())))) and
     (((res >= 0) implies not((candidates[res]).in(eliminated)))) and
-    (((res >= 0) implies 0.to((candidates.length() - 1)).forall(j => ((candidates[j]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[res]) <= countVotesFor(ballots, eliminated, candidates[j])))))) and
+    (((res >= 0) implies candidates.indices().forall(j => ((candidates[j]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[res]) <= countVotesFor(ballots, eliminated, candidates[j])))))) and
     (((res >= 0) implies 0.to((res - 1)).forall(j => ((candidates[j]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[res]) < countVotesFor(ballots, eliminated, candidates[j])))))) and
-    (((res == (-1)) implies 0.to((candidates.length() - 1)).forall(j => (candidates[j]).in(eliminated))))
+    (((res == (-1)) implies candidates.indices().forall(j => (candidates[j]).in(eliminated))))
 
   // Nondeterministic oracle: ALL return values permitted by findLowestActive's LemmaScript contract
   pure def findLowestActive_valid(candidates: List[str], ballots: List[Ballot], eliminated: Set[str]): Set[int] =
-    Set((-1)).union(0.to((candidates.length() - 1))).filter(_r => findLowestActive_ensures(candidates, ballots, eliminated, _r))
+    Set((-1)).union(candidates.indices()).filter(_r => findLowestActive_ensures(candidates, ballots, eliminated, _r))
 
   // Contract-backed selector (unique when findLowestActive's contract is uniquely determining)
   pure def findLowestActive(candidates: List[str], ballots: List[Ballot], eliminated: Set[str]): int =
     findLowestActive_valid(candidates, ballots, eliminated).fold(-1, (_acc, _r) => _r)
 
   pure def allActiveEqual(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], targetVotes: int): bool =
-    0.to((candidates.length() - 1)).forall(i => ((candidates[i]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[i]) == targetVotes)))
+    candidates.indices().forall(i => ((candidates[i]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[i]) == targetVotes)))
 
   pure def allActiveEqual_ensures(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], targetVotes: int, res: bool): bool =
-    ((res == 0.to((candidates.length() - 1)).forall(i => ((candidates[i]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[i]) == targetVotes)))))
+    ((res == candidates.indices().forall(i => ((candidates[i]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[i]) == targetVotes)))))
 
   // Nondeterministic oracle: ALL return values permitted by allActiveEqual's LemmaScript contract
   pure def allActiveEqual_valid(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], targetVotes: int): Set[bool] =
@@ -227,7 +227,7 @@ module tally_contracts {
 
   pure def tallyRound_ensures(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], res: RoundOutcome): bool =
     ((RoundOutcome_is_winner(res) implies (not((RoundOutcome_candidate(res)).in(eliminated)) and isMajority(RoundOutcome_votes(res), RoundOutcome_activeVotes(res))))) and
-    ((RoundOutcome_is_eliminate(res) implies (not((RoundOutcome_candidate(res)).in(eliminated)) and 0.to((candidates.length() - 1)).forall(i => ((candidates[i]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[i]) >= RoundOutcome_votes(res))))))) and
-    ((RoundOutcome_is_tie(res) implies 0.to((candidates.length() - 1)).forall(i => ((candidates[i]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[i]) == RoundOutcome_votes(res))))))
+    ((RoundOutcome_is_eliminate(res) implies (not((RoundOutcome_candidate(res)).in(eliminated)) and candidates.indices().forall(i => ((candidates[i]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[i]) >= RoundOutcome_votes(res))))))) and
+    ((RoundOutcome_is_tie(res) implies candidates.indices().forall(i => ((candidates[i]).in(eliminated) or (countVotesFor(ballots, eliminated, candidates[i]) == RoundOutcome_votes(res))))))
 
 }

@@ -254,9 +254,9 @@ module runoff {
 
   // 1. One voter, at most one ballot (no duplicate voterIds)
   val OneVoterOneBallotInv =
-    0.to(ballots.length() - 1).forall(i =>
-      (i + 1).to(ballots.length() - 1).forall(j =>
-        ballots[i].voterId != ballots[j].voterId
+    ballots.indices().forall(i =>
+      ballots.indices().forall(j =>
+        (i < j) implies (ballots[i].voterId != ballots[j].voterId)
       )
     )
 
@@ -514,9 +514,9 @@ module runoff_exhaustive {
   }
 
   val RunoffSafety =
-    0.to(ballots.length() - 1).forall(i =>
-      (i + 1).to(ballots.length() - 1).forall(j =>
-        ballots[i].voterId != ballots[j].voterId
+    ballots.indices().forall(i =>
+      ballots.indices().forall(j =>
+        (i < j) implies (ballots[i].voterId != ballots[j].voterId)
       )
     ) and
     ballotConservation_requires(CANDIDATES, ballots, eliminated) and
