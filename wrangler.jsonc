@@ -1,0 +1,30 @@
+{
+  "name": "runoff-lemmascript",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-30",
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "POLLS",
+        "class_name": "RunoffPoll"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "RunoffPoll"
+      ]
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.lemmascript/
+.tooling/
+.wrangler/
+_apalache-out/

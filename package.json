@@ -1,0 +1,38 @@
+{
+  "name": "runoff-lemmascript",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "deploy": "npm run build && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "verify:core": "node scripts/verify.mjs dafny",
+    "quint:gen": "node scripts/verify.mjs quint",
+    "quint:check": "node scripts/quint-check.mjs",
+    "quint:verify": "node ../lemmascript-quint/dist/cli.js verify specs/runoff.qnt --main=runoff_exhaustive --invariant=RunoffSafety --verifier=tlc",
+    "test": "npm run build && tsx --test test/*.test.ts",
+    "test:mbt": "tsx test/mbt.ts",
+    "test:mutate": "node scripts/mutate.mjs",
+    "verify:all": "npm test && npm run verify:core && npm run quint:check && npm run test:mbt && npm run test:mutate"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.70.2",
+    "@cloudflare/workers-types": "5.20261129.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "miniflare": "5.20261127.1-beta",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "wrangler": "4.169.1"
+  }
+}
