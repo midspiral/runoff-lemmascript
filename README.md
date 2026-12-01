@@ -6,7 +6,7 @@ Try the deployed app: [runoff.lemmascript.app](https://runoff.lemmascript.app/).
 
 Read [DESIGN.md](DESIGN.md) for the four-layer verification architecture, exhaustive TLC verification results, contract-mutation findings, and explicit trust boundary.
 
-Create a poll, share the link, let everyone drag/click to rank options, and watch live Instant-Runoff rounds eliminate lowest-ranked choices and transfer votes to next preferences — backed by Dafny proofs, Quint simulation, **TLC exhaustive model checking**, and `lemmascript-quint/connect` MBT.
+Create a poll, share the link, let everyone drag/click to rank options, and watch live Instant-Runoff rounds eliminate lowest-ranked choices and transfer votes to next preferences — backed by Dafny proofs, Quint simulation, **TLC exhaustive model checking**, and `lemmascript-quint/connect` model-based testing (MBT).
 
 ## Run & Deploy
 
