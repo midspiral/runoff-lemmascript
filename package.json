@@ -12,7 +12,7 @@
     "verify:core": "node scripts/verify.mjs dafny",
     "quint:gen": "node scripts/verify.mjs quint",
     "quint:check": "node scripts/quint-check.mjs",
-    "quint:verify": "node ../lemmascript-quint/dist/cli.js verify specs/runoff.qnt --main=runoff_exhaustive --invariant=RunoffSafety --verifier=tlc",
+    "quint:verify": "node scripts/verify.mjs quint-verify",
     "test": "npm run build && tsx --test test/*.test.ts",
     "test:mbt": "tsx test/mbt.ts",
     "test:mutate": "node scripts/mutate.mjs",

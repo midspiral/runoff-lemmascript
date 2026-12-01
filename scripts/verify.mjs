@@ -9,16 +9,32 @@ if (!existsSync(lscCli)) {
 }
 
 const backend = process.argv[2] || "dafny";
-if (backend === "quint") {
-  const lsqRoot = resolve(process.env.LEMMASCRIPT_QUINT_ROOT || "../lemmascript-quint");
-  const lsqCli = resolve(lsqRoot, "dist/cli.js");
-  if (!existsSync(lsqCli)) {
-    throw new Error("Build lemmascript-quint first (or set LEMMASCRIPT_QUINT_ROOT).");
+
+function resolveLsqCli() {
+  const candidates = [
+    process.env.LEMMASCRIPT_QUINT_ROOT && resolve(process.env.LEMMASCRIPT_QUINT_ROOT, "dist/cli.js"),
+    resolve(".tooling/lemmascript-quint/dist/cli.js"),
+    resolve("../lemmascript-quint/dist/cli.js"),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
   }
+  throw new Error("Build lemmascript-quint first (or set LEMMASCRIPT_QUINT_ROOT).");
+}
+
+if (backend === "quint") {
+  const lsqCli = resolveLsqCli();
   execFileSync(process.execPath, [lsqCli, "check", "src/tally.ts"], {
     stdio: "inherit",
     env: { ...process.env, LEMMASCRIPT: lsRoot },
   });
+} else if (backend === "quint-verify") {
+  const lsqCli = resolveLsqCli();
+  execFileSync(
+    process.execPath,
+    [lsqCli, "verify", "specs/runoff.qnt", "--main=runoff_exhaustive", "--invariant=RunoffSafety", "--verifier=tlc"],
+    { stdio: "inherit" },
+  );
 } else {
   execFileSync(process.execPath, [lscCli, "check", "--backend=" + backend, "src/tally.ts"], { stdio: "inherit" });
 }
