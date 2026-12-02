@@ -1,0 +1,253 @@
+import type { RunoffRoundSnapshot } from "./engine.js";
+import {
+  analyzeRoundElimination,
+  getRoundAttribution,
+  majorityThreshold,
+  ordinal,
+  type BallotRoundView,
+} from "./runoffExplain.js";
+import type { Ballot } from "./tally.js";
+
+const MAX_VOTER_CHIPS = 12;
+
+export function BallotPillLegend() {
+  return (
+    <div className="pill-legend" aria-label="Ballot pill legend">
+      <span className="legend-item">
+        <span className="bp bp-active">1st</span> Counting now
+      </span>
+      <span className="legend-item">
+        <span className="bp bp-backup">2nd</span> Backup
+      </span>
+      <span className="legend-item">
+        <span className="bp bp-eliminated">Out</span> Crossed out
+      </span>
+    </div>
+  );
+}
+
+export function BallotPillChain({ view }: { view: BallotRoundView }) {
+  return (
+    <div className="bp-chain">
+      {view.pills.map((p, idx) => (
+        <span key={p.choice} className="bp-step">
+          {idx > 0 && (
+            <span className="bp-arrow" aria-hidden="true">
+              →
+            </span>
+          )}
+          <span
+            className={`bp bp-${p.state}`}
+            title={
+              p.state === "eliminated"
+                ? `${p.choice} (${ordinal(p.rank)} choice) was already eliminated`
+                : p.state === "backup"
+                  ? `${p.choice} (${ordinal(p.rank)} choice) — waiting in reserve`
+                  : p.state === "active-win"
+                    ? `${p.choice} (${ordinal(p.rank)} choice) — counting toward winner`
+                    : p.state === "active-elim"
+                      ? `${p.choice} (${ordinal(p.rank)} choice) — eliminated at the end of this round`
+                      : `${p.choice} (${ordinal(p.rank)} choice) — counting now`
+            }
+          >
+            {p.choice}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+interface RoundCardProps {
+  candidates: string[];
+  ballots: Ballot[];
+  round: RunoffRoundSnapshot;
+  prevRound?: RunoffRoundSnapshot;
+  isInspected?: boolean;
+  onInspect?: () => void;
+}
+
+export function RoundCard({
+  candidates,
+  ballots,
+  round,
+  prevRound,
+  isInspected = false,
+  onInspect,
+}: RoundCardProps) {
+  const need = majorityThreshold(round.activeVotes);
+  const elimDetail = analyzeRoundElimination(candidates, ballots, round);
+  const attribution = getRoundAttribution(candidates, ballots, round, prevRound);
+  const tiedOthers =
+    elimDetail && elimDetail.tiedForLowest.length > 1
+      ? elimDetail.tiedForLowest.filter(c => c !== elimDetail.eliminatedCandidate)
+      : [];
+
+  return (
+    <section
+      className={`round-card ${isInspected ? "is-inspected" : ""} ${
+        onInspect ? "is-clickable" : ""
+      }`}
+      onClick={onInspect}
+    >
+      <div className="round-head">
+        <div>
+          <span className="round-title">Round {round.round}</span>
+          <span className="round-sub">
+            {" "}
+            · need {need} of {round.activeVotes} active (&gt;50%)
+          </span>
+        </div>
+        <span className="pill">
+          {round.activeVotes} active
+          {round.exhausted > 0 ? ` · ${round.exhausted} exhausted` : ""}
+        </span>
+      </div>
+
+      {candidates.map(c => {
+        const alreadyOut = round.eliminatedBefore.includes(c);
+        const votes = round.counts[c] ?? 0;
+        const pct = round.activeVotes > 0 ? Math.round((votes / round.activeVotes) * 100) : 0;
+        const isWinner = round.outcome.tag === "winner" && round.outcome.candidate === c;
+        const isElimNow = round.outcome.tag === "eliminate" && round.outcome.candidate === c;
+        const voters = attribution.byCandidate[c] ?? [];
+        const visibleVoters = voters.slice(0, MAX_VOTER_CHIPS);
+        const hiddenCount = voters.length - visibleVoters.length;
+
+        return (
+          <div key={c} className={`bar-row ${alreadyOut ? "eliminated" : ""}`}>
+            <div className="bar-label">
+              <span>
+                <strong>{c}</strong>{" "}
+                {isWinner && <span className="pill pill-open">MAJORITY WINNER</span>}
+                {isElimNow && <span className="pill pill-closed">ELIMINATED</span>}
+                {alreadyOut && <span className="recent-meta">(eliminated earlier)</span>}
+              </span>
+              <span className="recent-meta">
+                {alreadyOut ? "—" : `${votes} vote${votes === 1 ? "" : "s"} (${pct}%)`}
+              </span>
+            </div>
+            <div className="bar-track">
+              <div
+                className={`bar-fill ${isWinner ? "win" : isElimNow ? "elim" : ""}`}
+                style={{ width: `${alreadyOut ? 0 : pct}%` }}
+              />
+              <div className="majority-line" title={`50% mark — need ${need} votes to win`} />
+            </div>
+            {!alreadyOut && voters.length > 0 && (
+              <div className="voter-chips">
+                {visibleVoters.map(v => (
+                  <span
+                    key={v.voterId}
+                    className={`voter-chip ${v.arrivedThisRound ? "is-new-transfer" : ""}`}
+                    title={
+                      v.arrivedThisRound
+                        ? `${v.voterId}'s vote just transferred here (${ordinal(v.rankIndex)} choice)`
+                        : v.transferred
+                          ? `${v.voterId}'s ${ordinal(v.rankIndex)} choice`
+                          : `${v.voterId}'s 1st choice`
+                    }
+                  >
+                    {v.voterId}
+                    {v.transferred && (
+                      <span className="voter-chip-rank">
+                        {v.arrivedThisRound ? ` ↳${ordinal(v.rankIndex)}` : ` (${ordinal(v.rankIndex)})`}
+                      </span>
+                    )}
+                  </span>
+                ))}
+                {hiddenCount > 0 && <span className="voter-chip">+{hiddenCount} more</span>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {attribution.exhausted.length > 0 && (
+        <div className="exhausted-strip">
+          <span className="exhausted-label">Exhausted (out of active count):</span>
+          <div className="voter-chips">
+            {attribution.exhausted.slice(0, MAX_VOTER_CHIPS).map(e => (
+              <span
+                key={e.voterId}
+                className={`voter-chip voter-chip-exhaust ${
+                  e.exhaustedThisRound ? "is-just-exhausted" : ""
+                }`}
+              >
+                {e.voterId}
+                {e.exhaustedThisRound ? " (new)" : ""}
+              </span>
+            ))}
+            {attribution.exhausted.length > MAX_VOTER_CHIPS && (
+              <span className="voter-chip voter-chip-exhaust">
+                +{attribution.exhausted.length - MAX_VOTER_CHIPS} more
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="round-note">
+        <div className="round-note-main">
+          {round.outcome.tag === "eliminate" && elimDetail ? (
+            <>
+              <span>
+                {elimDetail.eliminatedVotes === 0 ? (
+                  <>
+                    No majority yet — <strong>{elimDetail.eliminatedCandidate}</strong> has 0 votes
+                    and is dropped before recounting.
+                  </>
+                ) : (
+                  <>
+                    No majority — <strong>{elimDetail.eliminatedCandidate}</strong> (
+                    {elimDetail.eliminatedVotes} vote
+                    {elimDetail.eliminatedVotes === 1 ? "" : "s"}) is eliminated.
+                  </>
+                )}
+                {tiedOthers.length > 0 && (
+                  <>
+                    {" "}
+                    <span className="tie-break-note">
+                      (Tied at {elimDetail.eliminatedVotes} with {tiedOthers.join(", ")};
+                      earliest-listed option drops first.)
+                    </span>
+                  </>
+                )}
+              </span>
+              {(elimDetail.transfers.length > 0 || elimDetail.newlyExhausted.length > 0) && (
+                <div className="transfer-chips">
+                  {elimDetail.transfers.map(t => (
+                    <span key={t.to} className="transfer-chip transfer-move">
+                      Next round: +{t.voters.length} → {t.to} ({t.voters.join(", ")})
+                    </span>
+                  ))}
+                  {elimDetail.newlyExhausted.length > 0 && (
+                    <span className="transfer-chip transfer-exhaust">
+                      Next round: {elimDetail.newlyExhausted.length} exhausted (
+                      {elimDetail.newlyExhausted.join(", ")})
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
+          ) : round.outcome.tag === "winner" ? (
+            <span>
+              <strong>{round.outcome.candidate}</strong> cleared &gt;50% majority (
+              {round.outcome.votes} of {round.outcome.activeVotes} active votes) — counting stops.
+            </span>
+          ) : round.outcome.tag === "tie" ? (
+            <span>
+              All remaining active choices tied at {round.outcome.votes} vote
+              {round.outcome.votes === 1 ? "" : "s"} each — counting stops.
+            </span>
+          ) : (
+            <span>No active votes.</span>
+          )}
+        </div>
+        <span className="proof-ok" title="active votes + exhausted = total ballots">
+          {round.conserved ? "✓ conserved" : "✗ drift"}
+        </span>
+      </div>
+    </section>
+  );
+}

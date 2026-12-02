@@ -1262,3 +1262,265 @@ code {
 .verify-list strong {
   color: var(--ink);
 }
+
+
+/* ── Interactive Round Stepper & Ballot Pills ── */
+.ledger-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.example-subhead-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pill-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bp-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.bp-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bp-arrow {
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.bp {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  border: 1px solid var(--border);
+  transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+}
+
+.bp-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.bp-active-win {
+  background: var(--win);
+  border-color: var(--win);
+  color: #fff;
+}
+
+.bp-active-elim {
+  background: var(--elim-soft);
+  border-color: var(--elim);
+  color: var(--elim);
+  box-shadow: inset 0 0 0 1px var(--elim-border);
+}
+
+.bp-backup {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--ink-secondary);
+}
+
+.bp-eliminated {
+  background: var(--surface-soft);
+  border-color: var(--border);
+  color: var(--ink-muted);
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.ballot-row.is-just-moved {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.ballot-row.is-just-exhausted {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+
+.ballot-row.is-exhausted {
+  opacity: 0.72;
+}
+
+/* ── Voter Chips inside Round Bars ── */
+.voter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.voter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+}
+
+.voter-chip.is-new-transfer {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.voter-chip-rank {
+  font-family: var(--mono);
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.exhausted-strip {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.exhausted-label {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.voter-chip-exhaust {
+  border-style: dashed;
+  color: var(--ink-muted);
+}
+
+.voter-chip-exhaust.is-just-exhausted {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+
+/* ── Round Stepper Bar ── */
+.stepper-box {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.stepper-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.stepper-hint {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.stepper-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.stepper-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stepper-tab {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.stepper-tab:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.stepper-tab.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.stepper-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.step-narrative {
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
+
+.round-card.is-clickable {
+  cursor: pointer;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.round-card.is-clickable:hover {
+  border-color: var(--border-strong);
+}
+
+.round-card.is-inspected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.14);
+}

@@ -20,6 +20,42 @@ export interface BallotStanding {
   transferred: boolean; // true if activeChoice is not their 1st choice
 }
 
+export type BallotPillState =
+  | "eliminated"
+  | "active"
+  | "active-win"
+  | "active-elim"
+  | "backup";
+
+export interface BallotPillView {
+  choice: string;
+  rank: number; // 1-based
+  state: BallotPillState;
+}
+
+export interface BallotRoundView {
+  pills: BallotPillView[];
+  activeChoice: string | null;
+  rankIndex: number;
+  transferred: boolean;
+  arrivedThisRound: boolean;
+  exhausted: boolean;
+  exhaustedThisRound: boolean;
+  previousChoice: string | null;
+}
+
+export interface RoundVoterCredit {
+  voterId: string;
+  rankIndex: number;
+  transferred: boolean;
+  arrivedThisRound: boolean;
+}
+
+export interface RoundAttribution {
+  byCandidate: Record<string, RoundVoterCredit[]>;
+  exhausted: Array<{ voterId: string; exhaustedThisRound: boolean }>;
+}
+
 /** Strict majority (>50% of active votes) expressed as minimum integer votes needed. */
 export function majorityThreshold(activeVotes: number): number {
   if (activeVotes <= 0) return 0;
@@ -92,6 +128,94 @@ export function getBallotStanding(ballot: Ballot, eliminated: ReadonlySet<string
     rankIndex,
     transferred: rankIndex > 1,
   };
+}
+
+/**
+ * Inspect how a single ballot behaves during a specific counting round,
+ * including which choices are already crossed out, which choice is counting right now,
+ * and whether the ballot just moved or became exhausted entering this round.
+ */
+export function inspectBallotInRound(
+  ballot: Ballot,
+  round: RunoffRoundSnapshot,
+  prevRound?: RunoffRoundSnapshot,
+): BallotRoundView {
+  const eliminatedBefore = new Set(round.eliminatedBefore);
+  const active = firstActiveChoice(ballot.ranking, eliminatedBefore);
+  const activeIdx = active ? ballot.ranking.indexOf(active) : -1;
+
+  const prevChoice = prevRound
+    ? firstActiveChoice(ballot.ranking, new Set(prevRound.eliminatedBefore))
+    : "";
+
+  const arrivedThisRound = Boolean(prevRound && active && prevChoice && prevChoice !== active);
+  const exhausted = !active;
+  const exhaustedThisRound = Boolean(prevRound && exhausted && prevChoice);
+
+  const pills: BallotPillView[] = ballot.ranking.map((choice, idx) => {
+    let state: BallotPillState;
+    if (eliminatedBefore.has(choice)) {
+      state = "eliminated";
+    } else if (choice === active) {
+      if (round.outcome.tag === "winner" && round.outcome.candidate === choice) {
+        state = "active-win";
+      } else if (round.outcome.tag === "eliminate" && round.outcome.candidate === choice) {
+        state = "active-elim";
+      } else {
+        state = "active";
+      }
+    } else {
+      state = "backup";
+    }
+    return { choice, rank: idx + 1, state };
+  });
+
+  return {
+    pills,
+    activeChoice: active || null,
+    rankIndex: activeIdx >= 0 ? activeIdx + 1 : 0,
+    transferred: activeIdx > 0,
+    arrivedThisRound,
+    exhausted,
+    exhaustedThisRound,
+    previousChoice: prevChoice || null,
+  };
+}
+
+/**
+ * Compute which exact voters count toward each candidate (and who is exhausted)
+ * during a given round.
+ */
+export function getRoundAttribution(
+  candidates: string[],
+  ballots: Ballot[],
+  round: RunoffRoundSnapshot,
+  prevRound?: RunoffRoundSnapshot,
+): RoundAttribution {
+  const byCandidate: Record<string, RoundVoterCredit[]> = {};
+  for (const c of candidates) {
+    byCandidate[c] = [];
+  }
+  const exhausted: Array<{ voterId: string; exhaustedThisRound: boolean }> = [];
+
+  for (const b of ballots) {
+    const view = inspectBallotInRound(b, round, prevRound);
+    if (view.activeChoice && byCandidate[view.activeChoice]) {
+      byCandidate[view.activeChoice].push({
+        voterId: b.voterId,
+        rankIndex: view.rankIndex,
+        transferred: view.transferred,
+        arrivedThisRound: view.arrivedThisRound,
+      });
+    } else {
+      exhausted.push({
+        voterId: b.voterId,
+        exhaustedThisRound: view.exhaustedThisRound,
+      });
+    }
+  }
+
+  return { byCandidate, exhausted };
 }
 
 /** Ordinal helper: 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th". */

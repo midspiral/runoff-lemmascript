@@ -2,12 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeFullRunoff, type PollData } from "./engine.js";
 import HelpPage from "./HelpPage.js";
 import { createRemotePoll, RemotePollStore } from "./remoteStore.js";
-import {
-  analyzeRoundElimination,
-  getBallotStanding,
-  majorityThreshold,
-  ordinal,
-} from "./runoffExplain.js";
+import { BallotPillChain, BallotPillLegend, RoundCard } from "./RoundVisuals.js";
+import { inspectBallotInRound, majorityThreshold, ordinal } from "./runoffExplain.js";
 import {
   createLocalPoll,
   getSavedRecentPolls,
@@ -124,6 +120,9 @@ export default function App() {
   } | null>(null);
   const [copiedWhich, setCopiedWhich] = useState<"vote" | "manage" | null>(null);
   const [showShareGuide, setShowShareGuide] = useState(true);
+  // null = automatically follow the latest round; number = pinned to that 0-based round index
+  const [inspectedRoundIdx, setInspectedRoundIdx] = useState<number | null>(null);
+  const [showAllRounds, setShowAllRounds] = useState(false);
 
   // Drag-and-drop state for ranking list
   const [dragIdx, setDragIdx] = useState<number | null>(null);
@@ -143,6 +142,8 @@ export default function App() {
     setVoteFeedback(null);
     setRanking([]);
     setShowShareGuide(true);
+    setInspectedRoundIdx(null);
+    setShowAllRounds(false);
 
     if (!route.code) {
       setPoll(null);
@@ -219,9 +220,15 @@ export default function App() {
     return computeFullRunoff(poll.candidates, poll.ballots);
   }, [poll]);
 
-  const finalEliminatedSet = useMemo(() => {
-    return new Set(runoff?.eliminated ?? []);
-  }, [runoff]);
+  const roundCount = runoff?.rounds.length ?? 0;
+  const activeRoundIdx =
+    roundCount === 0
+      ? 0
+      : inspectedRoundIdx === null
+        ? roundCount - 1
+        : Math.min(inspectedRoundIdx, roundCount - 1);
+  const activeRound = runoff?.rounds[activeRoundIdx] ?? null;
+  const prevActiveRound = activeRoundIdx > 0 ? runoff?.rounds[activeRoundIdx - 1] : undefined;
 
   const existingBallot = useMemo(() => {
     if (!poll || !trimmedName) return null;
@@ -947,7 +954,12 @@ export default function App() {
 
               <section className="card">
                 <div className="card-head-row">
-                  <h2>Ballot Ledger ({poll.ballots.length})</h2>
+                  <div className="ledger-head-left">
+                    <h2>Ballot Ledger ({poll.ballots.length})</h2>
+                    {activeRound && roundCount > 1 && (
+                      <span className="pill pill-sync">Round {activeRound.round} view</span>
+                    )}
+                  </div>
                   {poll.ballots.length > 0 && poll.status === "open" && (
                     <span className="recent-meta">Click a voter to edit</span>
                   )}
@@ -957,54 +969,83 @@ export default function App() {
                     No ballots yet. Share the Vote Link or cast the first ballot above!
                   </p>
                 ) : (
-                  <div className="ballot-ledger">
-                    {poll.ballots.map(b => {
-                      const standing = getBallotStanding(b, finalEliminatedSet);
-                      const isEditing = existingBallot?.voterId === b.voterId;
-                      return (
-                        <button
-                          key={b.voterId}
-                          type="button"
-                          disabled={poll.status === "closed"}
-                          className={`ballot-row ballot-row-btn ${isEditing ? "is-editing" : ""}`}
-                          onClick={() => handleSelectVoterFromLedger(b.voterId, b.ranking)}
-                        >
-                          <div className="ballot-row-main">
-                            <div className="ballot-voter-line">
-                              <strong>{b.voterId}</strong>
-                              {isEditing && <span className="pill pill-sync">editing</span>}
+                  <>
+                    {activeRound && <BallotPillLegend />}
+                    <div className="ballot-ledger">
+                      {poll.ballots.map(b => {
+                        const view = activeRound
+                          ? inspectBallotInRound(b, activeRound, prevActiveRound)
+                          : null;
+                        const isEditing = existingBallot?.voterId === b.voterId;
+                        return (
+                          <button
+                            key={b.voterId}
+                            type="button"
+                            disabled={poll.status === "closed"}
+                            className={`ballot-row ballot-row-btn ${isEditing ? "is-editing" : ""} ${
+                              view?.arrivedThisRound
+                                ? "is-just-moved"
+                                : view?.exhaustedThisRound
+                                  ? "is-just-exhausted"
+                                  : view?.exhausted
+                                    ? "is-exhausted"
+                                    : ""
+                            }`}
+                            onClick={() => handleSelectVoterFromLedger(b.voterId, b.ranking)}
+                          >
+                            <div className="ballot-row-main">
+                              <div className="ballot-voter-line">
+                                <strong>{b.voterId}</strong>
+                                {isEditing && <span className="pill pill-sync">editing</span>}
+                                {view?.arrivedThisRound && view.previousChoice && (
+                                  <span className="pill pill-sync">
+                                    moved from {view.previousChoice}
+                                  </span>
+                                )}
+                                {view?.exhaustedThisRound && view.previousChoice && (
+                                  <span className="pill pill-warn">
+                                    {view.previousChoice} out · no backups
+                                  </span>
+                                )}
+                              </div>
+                              {view ? (
+                                <BallotPillChain view={view} />
+                              ) : (
+                                <span className="ballot-chain">{b.ranking.join(" → ")}</span>
+                              )}
                             </div>
-                            <span className="ballot-chain">{b.ranking.join(" → ")}</span>
-                          </div>
-                          <div className="ballot-standing">
-                            {standing.activeChoice ? (
-                              <span
-                                className={`standing-tag ${
-                                  standing.transferred ? "standing-transferred" : "standing-first"
-                                }`}
-                                title={
-                                  standing.transferred
-                                    ? `Higher choice(s) eliminated — currently counting for ${ordinal(standing.rankIndex)} pick`
-                                    : "Counting for 1st choice"
-                                }
-                              >
-                                {standing.transferred
-                                  ? `↳ ${standing.activeChoice} (${ordinal(standing.rankIndex)})`
-                                  : `→ ${standing.activeChoice}`}
-                              </span>
-                            ) : (
-                              <span
-                                className="standing-tag standing-exhausted"
-                                title="All ranked choices on this ballot were eliminated"
-                              >
-                                exhausted
-                              </span>
+                            {view && (
+                              <div className="ballot-standing">
+                                {view.activeChoice ? (
+                                  <span
+                                    className={`standing-tag ${
+                                      view.transferred ? "standing-transferred" : "standing-first"
+                                    }`}
+                                    title={
+                                      view.transferred
+                                        ? `Higher choice(s) crossed out — counting for ${ordinal(view.rankIndex)} pick in Round ${activeRound?.round}`
+                                        : `Counting for 1st choice in Round ${activeRound?.round}`
+                                    }
+                                  >
+                                    {view.transferred
+                                      ? `↳ ${view.activeChoice} (${ordinal(view.rankIndex)})`
+                                      : `→ ${view.activeChoice}`}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="standing-tag standing-exhausted"
+                                    title="All ranked choices on this ballot were eliminated"
+                                  >
+                                    exhausted
+                                  </span>
+                                )}
+                              </div>
                             )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </section>
             </div>
@@ -1058,121 +1099,85 @@ export default function App() {
                 )}
               </div>
 
-              {poll.ballots.length > 0 &&
-                runoff.rounds.map(r => {
-                  const need = majorityThreshold(r.activeVotes);
-                  const elimDetail = analyzeRoundElimination(poll.candidates, poll.ballots, r);
-                  const tiedOthers =
-                    elimDetail && elimDetail.tiedForLowest.length > 1
-                      ? elimDetail.tiedForLowest.filter(c => c !== elimDetail.eliminatedCandidate)
-                      : [];
-
-                  return (
-                    <section key={r.round} className="round-card">
-                      <div className="round-head">
-                        <div>
-                          <span className="round-title">Round {r.round}</span>
-                          <span className="round-sub">
-                            {" "}
-                            · need {need} of {r.activeVotes} active (&gt;50%)
-                          </span>
-                        </div>
-                        <span className="pill">
-                          {r.activeVotes} active
-                          {r.exhausted > 0 ? ` · ${r.exhausted} exhausted` : ""}
+              {poll.ballots.length > 0 && activeRound && (
+                <>
+                  {roundCount > 1 && (
+                    <div className="stepper-box">
+                      <div className="stepper-box-head">
+                        <span className="stepper-hint">
+                          Automatic counting rounds — everyone votes once; step through to watch
+                          ballots shift on the left
                         </span>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => setShowAllRounds(v => !v)}
+                        >
+                          {showAllRounds ? "Step one round" : `Show all ${roundCount} rounds`}
+                        </button>
                       </div>
-
-                      {poll.candidates.map(c => {
-                        const alreadyOut = r.eliminatedBefore.includes(c);
-                        const votes = r.counts[c] ?? 0;
-                        const pct = r.activeVotes > 0 ? Math.round((votes / r.activeVotes) * 100) : 0;
-                        const isWinner = r.outcome.tag === "winner" && r.outcome.candidate === c;
-                        const isElimNow = r.outcome.tag === "eliminate" && r.outcome.candidate === c;
-
-                        return (
-                          <div key={c} className={`bar-row ${alreadyOut ? "eliminated" : ""}`}>
-                            <div className="bar-label">
-                              <span>
-                                <strong>{c}</strong>{" "}
-                                {isWinner && <span className="pill pill-open">MAJORITY WINNER</span>}
-                                {isElimNow && <span className="pill pill-closed">ELIMINATED</span>}
-                                {alreadyOut && <span className="recent-meta">(eliminated earlier)</span>}
-                              </span>
-                              <span className="recent-meta">
-                                {alreadyOut ? "—" : `${votes} vote${votes === 1 ? "" : "s"} (${pct}%)`}
-                              </span>
-                            </div>
-                            <div className="bar-track">
-                              <div
-                                className={`bar-fill ${isWinner ? "win" : isElimNow ? "elim" : ""}`}
-                                style={{ width: `${alreadyOut ? 0 : pct}%` }}
-                              />
-                              <div
-                                className="majority-line"
-                                title={`50% mark — need ${need} votes to win`}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      <div className="round-note">
-                        <div className="round-note-main">
-                          {r.outcome.tag === "eliminate" && elimDetail ? (
-                            <>
-                              <span>
-                                No majority — <strong>{elimDetail.eliminatedCandidate}</strong> (
-                                {elimDetail.eliminatedVotes} vote
-                                {elimDetail.eliminatedVotes === 1 ? "" : "s"}) eliminated.
-                                {tiedOthers.length > 0 && (
-                                  <>
-                                    {" "}
-                                    <span className="tie-break-note">
-                                      (Tied with {tiedOthers.join(", ")}; earliest-listed option
-                                      drops first.)
-                                    </span>
-                                  </>
-                                )}
-                              </span>
-                              {(elimDetail.transfers.length > 0 ||
-                                elimDetail.newlyExhausted.length > 0) && (
-                                <div className="transfer-chips">
-                                  {elimDetail.transfers.map(t => (
-                                    <span key={t.to} className="transfer-chip transfer-move">
-                                      +{t.voters.length} → {t.to} ({t.voters.join(", ")})
-                                    </span>
-                                  ))}
-                                  {elimDetail.newlyExhausted.length > 0 && (
-                                    <span className="transfer-chip transfer-exhaust">
-                                      {elimDetail.newlyExhausted.length} exhausted (
-                                      {elimDetail.newlyExhausted.join(", ")})
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </>
-                          ) : r.outcome.tag === "winner" ? (
-                            <span>
-                              <strong>{r.outcome.candidate}</strong> cleared &gt;50% majority (
-                              {r.outcome.votes} of {r.outcome.activeVotes} active votes).
-                            </span>
-                          ) : r.outcome.tag === "tie" ? (
-                            <span>
-                              All remaining active choices tied at {r.outcome.votes} vote
-                              {r.outcome.votes === 1 ? "" : "s"} each.
-                            </span>
-                          ) : (
-                            <span>No active votes.</span>
-                          )}
+                      <div className="stepper-bar" style={{ marginBottom: 0 }}>
+                        <div className="stepper-tabs" role="tablist" aria-label="Counting rounds">
+                          {runoff.rounds.map((r, idx) => (
+                            <button
+                              key={r.round}
+                              type="button"
+                              role="tab"
+                              aria-selected={idx === activeRoundIdx}
+                              className={`stepper-tab ${idx === activeRoundIdx ? "is-active" : ""}`}
+                              onClick={() => setInspectedRoundIdx(idx)}
+                            >
+                              Round {r.round}
+                              {r.outcome.tag === "winner" ? " ★" : ""}
+                            </button>
+                          ))}
                         </div>
-                        <span className="proof-ok" title="active votes + exhausted = total ballots">
-                          {r.conserved ? "✓ conserved" : "✗ drift"}
-                        </span>
+                        <div className="stepper-nav">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={activeRoundIdx === 0}
+                            onClick={() => setInspectedRoundIdx(Math.max(0, activeRoundIdx - 1))}
+                          >
+                            ← Prev
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={activeRoundIdx >= roundCount - 1}
+                            onClick={() =>
+                              setInspectedRoundIdx(Math.min(roundCount - 1, activeRoundIdx + 1))
+                            }
+                          >
+                            Next →
+                          </button>
+                        </div>
                       </div>
-                    </section>
-                  );
-                })}
+                    </div>
+                  )}
+
+                  {showAllRounds ? (
+                    runoff.rounds.map((r, idx) => (
+                      <RoundCard
+                        key={r.round}
+                        candidates={poll.candidates}
+                        ballots={poll.ballots}
+                        round={r}
+                        prevRound={idx > 0 ? runoff.rounds[idx - 1] : undefined}
+                        isInspected={roundCount > 1 && idx === activeRoundIdx}
+                        onInspect={roundCount > 1 ? () => setInspectedRoundIdx(idx) : undefined}
+                      />
+                    ))
+                  ) : (
+                    <RoundCard
+                      candidates={poll.candidates}
+                      ballots={poll.ballots}
+                      round={activeRound}
+                      prevRound={prevActiveRound}
+                    />
+                  )}
+                </>
+              )}
 
               <div className="proof-footer">
                 <span>
