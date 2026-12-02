@@ -8,6 +8,7 @@ import {
   type PollData,
 } from "../src/engine.js";
 import { ballotConservation, firstActiveChoice, redactionPreservesCounts } from "../src/tally.js";
+import { getSavedRecentPolls, rememberPoll } from "../src/store.js";
 
 test("multi-round instant runoff eliminates lowest candidate and transfers votes to second choice", () => {
   const candidates = ["Ramen", "Tacos", "Sushi"];
@@ -179,5 +180,45 @@ test("scales cleanly past finite Quint bounds (500 voters, exhausted ballots, ex
     assert.equal(res.finalOutcome.candidate, "C4");
     assert.equal(res.finalOutcome.votes, 230);
     assert.equal(res.finalOutcome.activeVotes, 440);
+  }
+});
+
+test("rememberPoll preserves saved creatorToken when reopening a vote-only link", () => {
+  const mem = new Map<string, string>();
+  const orig = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+      removeItem: (k: string) => {
+        mem.delete(k);
+      },
+    },
+  });
+  try {
+    rememberPoll({
+      code: "abc1234",
+      question: "Dinner?",
+      creatorToken: "secret-creator-token",
+      mode: "remote",
+      openedAt: 100,
+    });
+    rememberPoll({
+      code: "abc1234",
+      question: "Dinner?",
+      creatorToken: undefined,
+      mode: "remote",
+      openedAt: 200,
+    });
+    const saved = getSavedRecentPolls();
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].creatorToken, "secret-creator-token");
+    assert.equal(saved[0].openedAt, 200);
+  } finally {
+    if (orig) Object.defineProperty(globalThis, "localStorage", orig);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
   }
 });

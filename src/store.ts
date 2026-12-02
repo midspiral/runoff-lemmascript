@@ -77,8 +77,14 @@ export function getSavedRecentPolls(): SavedPollMeta[] {
 
 export function rememberPoll(meta: SavedPollMeta): void {
   try {
-    const list = getSavedRecentPolls().filter(p => p.code !== meta.code);
-    list.unshift(meta);
+    const existingList = getSavedRecentPolls();
+    const prev = existingList.find(p => p.code === meta.code);
+    const merged: SavedPollMeta = {
+      ...meta,
+      creatorToken: meta.creatorToken ?? prev?.creatorToken,
+    };
+    const list = existingList.filter(p => p.code !== meta.code);
+    list.unshift(merged);
     localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 20)));
   } catch {
     // ignore storage quota errors

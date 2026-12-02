@@ -424,6 +424,13 @@ export class RunoffPoll extends DurableObject<Env> {
           }
           const voterId = String(msg.voterId || "").trim().slice(0, 64);
           const ranking = Array.isArray(msg.ranking) ? msg.ranking.map(x => String(x)) : [];
+          if (
+            this.record.poll.ballots.length >= MAX_BALLOTS &&
+            !this.record.poll.ballots.some(b => b.voterId === voterId)
+          ) {
+            this.send(ws, { type: "error", message: "Poll ballot limit reached." });
+            return;
+          }
           const { poll: next, accepted } = applyPollOp(this.record.poll, {
             kind: "vote",
             voterId,

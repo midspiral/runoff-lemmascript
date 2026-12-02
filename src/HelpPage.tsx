@@ -261,46 +261,50 @@ export default function HelpPage({ hasReturnPoll, onBack }: HelpPageProps) {
         </div>
       </section>
 
-      {/* 3. New voter vs updating a ballot */}
+      {/* 3. Open polls vs email-verified polls */}
       <section className="card help-section">
-        <h2>Different voters vs. updating a ballot</h2>
+        <h2>Poll modes &amp; updating a ballot</h2>
         <p className="help-lead">
-          Runoff has <strong>no login or hidden device ID</strong>. Each ballot is keyed strictly by
-          the <strong>exact trimmed name</strong> entered in the <em>Voter Name</em> box.
+          Each poll is created in either <strong>Open</strong> mode (login-free, keyed by exact
+          trimmed name) or <strong>Email-Verified</strong> mode (6-digit Email OTP, strictly 1
+          ballot per verified email). In both modes, resubmitting replaces your existing ballot in
+          place without duplicating it.
         </p>
 
         <div className="compare-grid">
           <div className="compare-box compare-new">
             <div className="compare-title">
-              <span className="pill pill-open">NEW BALLOT</span>
-              <span>Different name</span>
+              <span className="pill pill-open">OPEN POLL</span>
+              <span>Login-free, keyed by name</span>
             </div>
             <p>
-              Typing a name that isn&apos;t in the Ballot Ledger yet (e.g. switching from{" "}
-              <code>Alice</code> to <code>Bob</code>) creates a{" "}
-              <strong>new voter&apos;s ballot</strong> and increases the ballot count by 1.
+              No sign-in or hidden device ID. Typing a new name creates a{" "}
+              <strong>new ballot</strong>; submitting again under the{" "}
+              <strong>exact same trimmed name</strong> (even from another tab or phone) replaces
+              that voter&apos;s ballot in place.
             </p>
             <p className="compare-note">
-              <strong>Heads up:</strong> Names are <strong>case-sensitive</strong> —{" "}
-              <code>Alice</code> and <code>alice</code> count as two different voters. The poll form
-              warns you if a different-case match already exists.
+              <strong>Heads up:</strong> Names are <strong>case-sensitive</strong> (
+              <code>Alice</code> vs <code>alice</code> — the form warns you). Click any row in the{" "}
+              <strong>Ballot Ledger</strong> to edit it, or{" "}
+              <strong>+ Switch to new voter</strong> to add someone else on the same device.
             </p>
           </div>
 
           <div className="compare-box compare-update">
             <div className="compare-title">
-              <span className="pill pill-sync">UPDATE IN PLACE</span>
-              <span>Exact same name</span>
+              <span className="pill pill-sync">EMAIL VERIFIED</span>
+              <span>6-digit code · optional display name</span>
             </div>
             <p>
-              Submitting again under a name already in the ledger (e.g. <code>Alice</code> again,
-              even from another tab or phone) <strong>replaces that voter&apos;s ballot in place</strong>
-              . Total ballots stay the same.
+              Voters confirm their email with a one-time 6-digit code bound to their browser. Each
+              verified email gets <strong>1 ballot</strong>, and only that verified session can
+              submit or revise it.
             </p>
             <p className="compare-note">
-              Click any voter row in the <strong>Ballot Ledger</strong> to load and revise their
-              ranking, or click <strong>+ Switch to new voter</strong> to cast a ballot for someone
-              else on the same device.
+              <strong>Email privacy:</strong> Enter an optional <strong>Display Name</strong> and
+              your raw email is replaced by an opaque per-poll ID on the wire — other voters only
+              see your display name. Leave it blank to show your verified email.
             </p>
           </div>
         </div>
@@ -309,15 +313,17 @@ export default function HelpPage({ hasReturnPoll, onBack }: HelpPageProps) {
           <div className="trust-item">
             <strong>Vote Link</strong> (<code>#p=code</code>)
             <span>
-              Share with everyone in your group. Anyone with this link can submit a new ballot or
-              update a ballot by name (honor-system model, like When2meet).
+              Share with everyone in your group. On open polls, anyone with the link can vote by
+              name (honor-system model, like When2meet); on email-verified polls, voters verify
+              their email first.
             </span>
           </div>
           <div className="trust-item">
             <strong>Creator Link</strong> (<code>#p=code&amp;manage=…</code>)
             <span>
               Keep private. Includes a secret management token so only the creator can{" "}
-              <strong>Close Poll</strong> (locking all ballots) or <strong>Reopen Poll</strong>.
+              <strong>Close Poll</strong> (locking all ballots) or <strong>Reopen Poll</strong> —
+              no creator sign-in needed in either mode.
             </span>
           </div>
         </div>
@@ -367,9 +373,11 @@ export default function HelpPage({ hasReturnPoll, onBack }: HelpPageProps) {
       <section className="card help-section">
         <h2>What the verification badge guarantees</h2>
         <p className="help-lead">
-          Runoff&apos;s core tally logic (<code>src/tally.ts</code>) is proved in{" "}
-          <strong>LemmaScript / Dafny</strong> for any number of voters and options, and its
-          multi-voter protocol is exhaustively checked with <strong>Quint + TLC</strong>:
+          Runoff&apos;s core tally &amp; redaction logic (<code>src/tally.ts</code>) is proved in{" "}
+          <strong>LemmaScript / Dafny (53 VCs, 0 errors)</strong> for any number of voters and
+          options, and both its multi-voter IRV protocol (<code>specs/runoff.qnt</code>) and Email
+          OTP + redaction protocol (<code>specs/runoff_auth.qnt</code>) are exhaustively checked
+          with <strong>Quint + TLC</strong>:
         </p>
         <ul className="verify-list">
           <li>
@@ -378,13 +386,19 @@ export default function HelpPage({ hasReturnPoll, onBack }: HelpPageProps) {
             dropped, duplicated, or invented during transfers.
           </li>
           <li>
-            <strong>One voter, one ballot:</strong> Re-submitting under the same name always replaces
-            that voter&apos;s entry without duplicating it.
+            <strong>One voter, one ballot:</strong> Re-submitting under the same voter identity
+            always replaces that voter&apos;s entry without duplicating it.
           </li>
           <li>
             <strong>Strict majority soundness:</strong> A declared winner always holds strictly more
             than 50% of active votes, and every eliminated candidate always had the minimum vote
             count among active options.
+          </li>
+          <li>
+            <strong>Email verification &amp; wire-level redaction:</strong> On email-verified polls,
+            unverified ballots and cross-voter impersonation are rejected; setting an optional
+            display name strips your raw email from the public wire payload while preserving exact
+            counts in every round.
           </li>
           <li>
             <strong>Closed-poll enforcement:</strong> Once closed, ballots are rejected by both the

@@ -24,6 +24,8 @@ import {
   type ViewerInfo,
 } from "./store.js";
 
+const MAX_CHOICES = 20;
+
 const TEMPLATES = [
   {
     label: "Friday Team Dinner",
@@ -199,6 +201,7 @@ export default function App() {
           mode: useLocal ? "local" : "remote",
           openedAt: Date.now(),
         });
+        setRecent(getSavedRecentPolls());
       }
     };
 
@@ -347,6 +350,7 @@ export default function App() {
         mode: "remote",
         openedAt: Date.now(),
       });
+      setRecent(getSavedRecentPolls());
       setRanking([]);
       navigateTo({ code: created.code, manage: created.creatorToken, local: false, help: false });
     } catch (err) {
@@ -425,6 +429,22 @@ export default function App() {
     }
   };
 
+  const handleResendOtp = async () => {
+    if (!otpSentTo) return;
+    setOtpBusy(true);
+    setOtpError(null);
+    try {
+      const res = await requestEmailOtp(otpSentTo);
+      setOtpSentTo(res.email);
+      setOtpCode("");
+      setOtpDevCode(res.devCode ?? null);
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : "Could not resend verification code.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
   const handleSignOutEmail = async () => {
     setOtpBusy(true);
     setOtpError(null);
@@ -435,6 +455,8 @@ export default function App() {
       setOtpDevCode(null);
       setVoteFeedback(null);
       await storeRef.current?.refresh();
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : "Could not sign out.");
     } finally {
       setOtpBusy(false);
     }
@@ -676,6 +698,7 @@ export default function App() {
                   <input
                     id="poll-question"
                     className="text-input"
+                    maxLength={160}
                     value={question}
                     onChange={e => setQuestion(e.target.value)}
                     placeholder="What are we deciding?"
@@ -688,6 +711,7 @@ export default function App() {
                     <div key={idx} className="option-row">
                       <input
                         className="text-input"
+                        maxLength={80}
                         value={opt}
                         placeholder={`Option ${idx + 1}`}
                         onChange={e => {
@@ -708,13 +732,15 @@ export default function App() {
                       )}
                     </div>
                   ))}
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => setOptions([...options, ""])}
-                  >
-                    + Add Choice
-                  </button>
+                  {options.length < MAX_CHOICES && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setOptions([...options, ""])}
+                    >
+                      + Add Choice
+                    </button>
+                  )}
                 </div>
 
                 <div className="field">
@@ -758,8 +784,9 @@ export default function App() {
                     <strong>Rank your picks</strong> — 1st choice down. Partial rankings are fine.
                   </li>
                   <li>
-                    <strong>One ballot per name</strong> — resubmit under the exact same name to
-                    update; use a different name for another voter.
+                    <strong>One ballot per voter</strong> — keyed by name on open polls (no login),
+                    or 1 per verified email (6-digit code, optional private display name) when
+                    enabled. Resubmit anytime to update in place.
                   </li>
                   <li>
                     <strong>Automatic transfers</strong> — lowest option drops and its ballots move
@@ -938,19 +965,29 @@ export default function App() {
                           <label htmlFor="otp-code">
                             6-digit code sent to <strong>{otpSentTo}</strong>
                           </label>
-                          <button
-                            type="button"
-                            className="link-btn"
-                            disabled={otpBusy}
-                            onClick={() => {
-                              setOtpSentTo(null);
-                              setOtpCode("");
-                              setOtpDevCode(null);
-                              setOtpError(null);
-                            }}
-                          >
-                            Change email
-                          </button>
+                          <div className="inline-actions">
+                            <button
+                              type="button"
+                              className="link-btn"
+                              disabled={otpBusy}
+                              onClick={() => void handleResendOtp()}
+                            >
+                              Resend
+                            </button>
+                            <button
+                              type="button"
+                              className="link-btn link-muted"
+                              disabled={otpBusy}
+                              onClick={() => {
+                                setOtpSentTo(null);
+                                setOtpCode("");
+                                setOtpDevCode(null);
+                                setOtpError(null);
+                              }}
+                            >
+                              Change email
+                            </button>
+                          </div>
                         </div>
                         {otpDevCode && (
                           <div className="otp-dev-badge">
@@ -1055,6 +1092,7 @@ export default function App() {
                         ref={nameInputRef}
                         id="voter-name"
                         className="text-input"
+                        maxLength={64}
                         value={voterName}
                         disabled={poll.status === "closed"}
                         onChange={e => {
@@ -1279,17 +1317,19 @@ export default function App() {
                         (isEmailPoll ? !viewer : !trimmedName)
                       }
                     >
-                      {isEmailPoll
-                        ? !viewer
-                          ? "Verify Email Above to Submit"
+                      {poll.status === "closed"
+                        ? "Voting Closed"
+                        : isEmailPoll
+                          ? !viewer
+                            ? "Verify Email Above to Submit"
+                            : hasVoted
+                              ? "Update Your Ballot"
+                              : "Submit Verified Ballot"
                           : hasVoted
-                            ? "Update Your Ballot"
-                            : "Submit Verified Ballot"
-                        : hasVoted
-                          ? `Update ${existingBallot?.voterId}'s Ballot`
-                          : trimmedName
-                            ? `Submit Ballot as ${trimmedName}`
-                            : "Submit Ranked Ballot"}
+                            ? `Update ${existingBallot?.voterId}'s Ballot`
+                            : trimmedName
+                              ? `Submit Ballot as ${trimmedName}`
+                              : "Submit Ranked Ballot"}
                     </button>
                     {hasVoted && !hasUnsavedEdits && (
                       <span className="recent-meta">Saved in ledger</span>
