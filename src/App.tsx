@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import AboutPage from "./AboutPage.js";
 import { computeFullRunoff, getBallotLabel, pollAuthMode, type PollData } from "./engine.js";
 import HelpPage from "./HelpPage.js";
 import {
@@ -57,35 +58,45 @@ const DEMO_BALLOTS: Array<{ voterId: string; ranking: string[] }> = [
   { voterId: "Frank", ranking: ["Wood-Fired Pizza"] },
 ];
 
+type SubView = "help" | "about" | null;
+
 interface Route {
   code: string | null;
   manage: string | null;
   local: boolean;
-  help: boolean;
+  view: SubView;
 }
 
 function parseHash(): Route {
   const raw = window.location.hash.replace(/^#/, "");
   if (raw === "help") {
-    return { code: null, manage: null, local: false, help: true };
+    return { code: null, manage: null, local: false, view: "help" };
+  }
+  if (raw === "about") {
+    return { code: null, manage: null, local: false, view: "about" };
   }
   const params = new URLSearchParams(raw);
   const code = params.get("p");
   const manage = params.get("manage");
   const local = params.get("mode") === "local";
-  const help = params.get("view") === "help";
-  return { code, manage, local, help };
+  const rawView = params.get("view");
+  const view: SubView = rawView === "help" || rawView === "about" ? rawView : null;
+  return { code, manage, local, view };
 }
 
 function navigateTo(route: Route): void {
+  if (!route.code && route.view) {
+    window.location.hash = route.view;
+    return;
+  }
   const params = new URLSearchParams();
   if (route.code) {
     params.set("p", route.code);
     if (route.local) params.set("mode", "local");
     if (route.manage) params.set("manage", route.manage);
   }
-  if (route.help) {
-    params.set("view", "help");
+  if (route.view) {
+    params.set("view", route.view);
   }
   const next = params.toString();
   window.location.hash = next ? next : "";
@@ -352,7 +363,7 @@ export default function App() {
       });
       setRecent(getSavedRecentPolls());
       setRanking([]);
-      navigateTo({ code: created.code, manage: created.creatorToken, local: false, help: false });
+      navigateTo({ code: created.code, manage: created.creatorToken, local: false, view: null });
     } catch (err) {
       if (requireEmail) {
         setCreateError(
@@ -364,7 +375,7 @@ export default function App() {
         // Fallback gracefully to LocalPollStore when running without Worker backend
         const local = createLocalPoll(q, cleaned);
         setRanking([]);
-        navigateTo({ code: local.code, manage: local.creatorToken, local: true, help: false });
+        navigateTo({ code: local.code, manage: local.creatorToken, local: true, view: null });
       }
     } finally {
       setCreating(false);
@@ -382,7 +393,7 @@ export default function App() {
     }
     store.stop();
     setRecent(getSavedRecentPolls());
-    navigateTo({ code: demo.code, manage: demo.creatorToken, local: true, help: false });
+    navigateTo({ code: demo.code, manage: demo.creatorToken, local: true, view: null });
   };
 
   const handleSendOtp = async (e: React.FormEvent) => {
@@ -585,15 +596,16 @@ export default function App() {
 
   const unranked = poll ? poll.candidates.filter(c => !ranking.includes(c)) : [];
   const hasVoted = Boolean(existingBallot);
-  const openHelp = () => navigateTo({ ...route, help: true });
-  const closeHelp = () => navigateTo({ ...route, help: false });
+  const openHelp = () => navigateTo({ ...route, view: "help" });
+  const openAbout = () => navigateTo({ ...route, view: "about" });
+  const closeSubView = () => navigateTo({ ...route, view: null });
 
   return (
     <div className="page">
       <header className="header">
         <button
           className="brand-btn"
-          onClick={() => navigateTo({ code: null, manage: null, local: false, help: false })}
+          onClick={() => navigateTo({ code: null, manage: null, local: false, view: null })}
         >
           <span className="brand-icon" aria-hidden="true">
             1→2
@@ -605,7 +617,7 @@ export default function App() {
         </button>
 
         <div className="header-actions">
-          {route.code && poll && !route.help && (
+          {route.code && poll && !route.view && (
             <>
               <span className={`pill ${poll.status === "open" ? "pill-open" : "pill-closed"}`}>
                 {poll.status.toUpperCase()}
@@ -642,19 +654,50 @@ export default function App() {
 
           <button
             type="button"
-            className={`btn btn-sm ${route.help ? "btn-primary" : "btn-ghost"}`}
-            onClick={route.help ? closeHelp : openHelp}
+            className={`btn btn-sm ${route.view === "help" ? "btn-primary" : "btn-ghost"}`}
+            onClick={route.view === "help" ? closeSubView : openHelp}
           >
-            {route.help ? (route.code ? "← Back to Poll" : "← Back Home") : "? How it works"}
+            {route.view === "help"
+              ? route.code
+                ? "← Back to Poll"
+                : "← Back Home"
+              : "? How it works"}
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-sm ${route.view === "about" ? "btn-primary" : "btn-ghost"}`}
+            onClick={route.view === "about" ? closeSubView : openAbout}
+          >
+            {route.view === "about"
+              ? route.code
+                ? "← Back to Poll"
+                : "← Back Home"
+              : "About"}
           </button>
         </div>
       </header>
 
       {/* ── Dedicated Help / Walkthrough Page ── */}
-      {route.help && <HelpPage hasReturnPoll={Boolean(route.code)} onBack={closeHelp} />}
+      {route.view === "help" && (
+        <HelpPage
+          hasReturnPoll={Boolean(route.code)}
+          onBack={closeSubView}
+          onOpenAbout={openAbout}
+        />
+      )}
+
+      {/* ── Dedicated About / Verification & Source Page ── */}
+      {route.view === "about" && (
+        <AboutPage
+          hasReturnPoll={Boolean(route.code)}
+          onBack={closeSubView}
+          onOpenHelp={openHelp}
+        />
+      )}
 
       {/* ── Home: Create a Poll ── */}
-      {!route.help && !route.code && (
+      {!route.view && !route.code && (
         <>
           <section className="hero">
             <h1>Pick the option your group actually agrees on.</h1>
@@ -812,7 +855,7 @@ export default function App() {
                             code: r.code,
                             manage: r.creatorToken ?? null,
                             local: r.mode === "local",
-                            help: false,
+                            view: null,
                           })
                         }
                       >
@@ -835,7 +878,7 @@ export default function App() {
       )}
 
       {/* ── Live Poll Room ── */}
-      {!route.help && route.code && !poll && (
+      {!route.view && route.code && !poll && (
         <section className="card" style={{ marginTop: 24 }}>
           {conn === "error" ? (
             <p style={{ margin: 0 }}>Poll not found. Check the share link or create a new poll.</p>
@@ -845,7 +888,7 @@ export default function App() {
         </section>
       )}
 
-      {!route.help && route.code && poll && runoff && (
+      {!route.view && route.code && poll && runoff && (
         <>
           <section className="poll-banner">
             <div>
@@ -1599,7 +1642,7 @@ export default function App() {
                   {runoff.rounds.at(-1)?.activeVotes ?? 0} active +{" "}
                   {runoff.rounds.at(-1)?.exhausted ?? 0} exhausted = {poll.ballots.length})
                 </span>
-                <button type="button" className="link-btn" onClick={openHelp}>
+                <button type="button" className="link-btn" onClick={openAbout}>
                   Dafny 53 VCs · Quint + TLC →
                 </button>
               </div>
@@ -1607,6 +1650,40 @@ export default function App() {
           </div>
         </>
       )}
+
+      <footer className="site-footer">
+        <span>
+          Runoff · built with{" "}
+          <a href="https://lemmascript.org" target="_blank" rel="noopener noreferrer">
+            LemmaScript
+          </a>
+          ,{" "}
+          <a
+            href="https://github.com/midspiral/lemmascript-quint"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            lemmascript-quint
+          </a>
+          , and{" "}
+          <a href="https://quint-lang.org/" target="_blank" rel="noopener noreferrer">
+            Quint
+          </a>
+        </span>
+        <span className="site-footer-links">
+          <button type="button" className="link-btn" onClick={openAbout}>
+            About
+          </button>
+          <span aria-hidden="true">·</span>
+          <a
+            href="https://github.com/midspiral/runoff-lemmascript"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Source
+          </a>
+        </span>
+      </footer>
     </div>
   );
 }

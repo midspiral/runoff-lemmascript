@@ -7,6 +7,7 @@ import type { Ballot } from "./tally.js";
 interface HelpPageProps {
   hasReturnPoll: boolean;
   onBack: () => void;
+  onOpenAbout: () => void;
 }
 
 interface ExampleScenario {
@@ -54,7 +55,7 @@ const EXAMPLES: ExampleScenario[] = [
   },
 ];
 
-export default function HelpPage({ hasReturnPoll, onBack }: HelpPageProps) {
+export default function HelpPage({ hasReturnPoll, onBack, onOpenAbout }: HelpPageProps) {
   const [scenarioId, setScenarioId] = useState<string>(EXAMPLES[0].id);
   const [stepIdx, setStepIdx] = useState<number>(0);
 
@@ -369,42 +370,22 @@ export default function HelpPage({ hasReturnPoll, onBack }: HelpPageProps) {
         </div>
       </section>
 
-      {/* 5. Formal verification plain-English summary */}
+      {/* 5. Pointer to About & Verification page */}
       <section className="card help-section">
-        <h2>What the verification badge guarantees</h2>
-        <p className="help-lead">
-          Runoff&apos;s core tally &amp; redaction logic (<code>src/tally.ts</code>) is proved in{" "}
-          <strong>LemmaScript / Dafny (53 VCs, 0 errors)</strong> for any number of voters and
-          options, and both its multi-voter IRV protocol (<code>specs/runoff.qnt</code>) and Email
-          OTP + redaction protocol (<code>specs/runoff_auth.qnt</code>) are exhaustively checked
-          with <strong>Quint + TLC</strong>:
-        </p>
-        <ul className="verify-list">
-          <li>
-            <strong>Exact ballot conservation:</strong> In every round,{" "}
-            <code>active votes + exhausted ballots = total ballots</code> — no ballot is ever
-            dropped, duplicated, or invented during transfers.
-          </li>
-          <li>
-            <strong>One voter, one ballot:</strong> Re-submitting under the same voter identity
-            always replaces that voter&apos;s entry without duplicating it.
-          </li>
-          <li>
-            <strong>Strict majority soundness:</strong> A declared winner always holds strictly more
-            than 50% of active votes, and every eliminated candidate always had the minimum vote
-            count among active options.
-          </li>
-          <li>
-            <strong>Email verification &amp; wire-level redaction:</strong> On email-verified polls,
-            unverified ballots and cross-voter impersonation are rejected; setting an optional
-            display name strips your raw email from the public wire payload while preserving exact
-            counts in every round.
-          </li>
-          <li>
-            <strong>Closed-poll enforcement:</strong> Once closed, ballots are rejected by both the
-            browser and the Durable Object server.
-          </li>
-        </ul>
+        <div className="help-section-head" style={{ marginBottom: 0 }}>
+          <div>
+            <h2>How Runoff is formally verified</h2>
+            <p className="help-lead" style={{ marginBottom: 0 }}>
+              Runoff&apos;s tally &amp; redaction core is proved in{" "}
+              <strong>LemmaScript / Dafny (53 VCs)</strong> and its voting &amp; Email OTP
+              protocols are exhaustively checked with <strong>Quint + TLC</strong> and{" "}
+              <code>lemmascript-quint</code>.
+            </p>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={onOpenAbout}>
+            About &amp; Source →
+          </button>
+        </div>
       </section>
     </div>
   );
