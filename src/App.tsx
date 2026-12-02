@@ -879,6 +879,7 @@ export default function App() {
                   id="poll-question"
                   className="text-input text-input-lg"
                   autoFocus
+                  enterKeyHint="next"
                   maxLength={160}
                   value={question}
                   onChange={e => {
@@ -926,6 +927,7 @@ export default function App() {
                             optionInputRefs.current[idx] = el;
                           }}
                           className="text-input"
+                          enterKeyHint={isTrailingBlank && canCreate ? "done" : "next"}
                           maxLength={80}
                           value={opt}
                           placeholder={
@@ -968,7 +970,7 @@ export default function App() {
                       setCreateError(null);
                     }}
                   >
-                    Open · by name
+                    Open
                   </button>
                   <button
                     type="button"
@@ -980,12 +982,12 @@ export default function App() {
                       setCreateError(null);
                     }}
                   >
-                    Email verified · 6-digit code
+                    Email verified
                   </button>
                 </div>
                 <p className="field-hint">
                   {requireEmail
-                    ? "1 ballot per verified email, with an optional private display name."
+                    ? "1 ballot per verified email (6-digit code), with an optional private display name."
                     : "Anyone with the link votes by name — no sign-in required."}
                 </p>
               </div>

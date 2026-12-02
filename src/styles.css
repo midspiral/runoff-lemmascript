@@ -1850,6 +1850,8 @@ code {
 }
 
 .option-remove {
+  min-width: 34px;
+  min-height: 36px;
   padding: 6px 9px;
   color: var(--ink-muted);
   border-color: transparent;
@@ -1971,4 +1973,48 @@ code {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .text-input,
+  .text-input-lg {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .page {
+    padding: 16px 14px 56px;
+  }
+
+  .hero-compact {
+    margin: 20px 0 14px;
+  }
+
+  .hero-compact h1 {
+    font-size: 23px;
+  }
+
+  .create-card {
+    padding: 16px;
+  }
+
+  .share-bar-url {
+    width: 100%;
+  }
+
+  .share-bar-url code {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .share-bar-actions {
+    width: 100%;
+  }
+
+  .share-bar-actions .btn-primary {
+    flex: 1;
+  }
 }
