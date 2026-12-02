@@ -19,6 +19,8 @@
 
 export type PollStatus = "open" | "closed";
 
+export type AuthMode = "open" | "email";
+
 export interface Ballot {
   voterId: string;
   ranking: string[];
@@ -93,20 +95,81 @@ export function isMajority(votes: number, activeVotes: number): boolean {
   return activeVotes > 0 && votes * 2 > activeVotes;
 }
 
+export function resolveVoterId(
+  authMode: AuthMode,
+  claimedVoterId: string,
+  verifiedEmail: string,
+): string {
+  //@ ensures authMode === "open" ==> \result === claimedVoterId
+  //@ ensures authMode === "email" ==> \result === verifiedEmail
+  if (authMode === "email") return verifiedEmail;
+  return claimedVoterId;
+}
+
 export function canAcceptBallot(
   status: PollStatus,
+  authMode: AuthMode,
   voterId: string,
+  verifiedEmail: string,
   ranking: string[],
   validCandidates: ReadonlySet<string>,
 ): boolean {
-  //@ ensures \result === (status === "open" && voterId !== "" && ranking.length > 0 && forall(i, 0 <= i && i < ranking.length ==> validCandidates.has(ranking[i])))
+  //@ ensures \result === (status === "open" && voterId !== "" && (authMode === "open" || (verifiedEmail !== "" && voterId === verifiedEmail)) && ranking.length > 0 && forall(i, 0 <= i && i < ranking.length ==> validCandidates.has(ranking[i])))
   if (status !== "open" || voterId === "" || ranking.length === 0) return false;
+  if (authMode === "email" && (verifiedEmail === "" || voterId !== verifiedEmail)) return false;
   for (let i = 0; i < ranking.length; i++) {
     //@ invariant 0 <= i && i <= ranking.length
     //@ invariant forall(j, 0 <= j && j < i ==> validCandidates.has(ranking[j]))
     if (!validCandidates.has(ranking[i])) return false;
   }
   return true;
+}
+
+export function redactBallots(
+  authMode: AuthMode,
+  ballots: Ballot[],
+  opaqueIds: string[],
+  hasDisplayName: boolean[],
+): Ballot[] {
+  //@ requires opaqueIds.length === ballots.length
+  //@ requires hasDisplayName.length === ballots.length
+  //@ requires forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))
+  //@ requires forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> opaqueIds[i] !== opaqueIds[j]))
+  //@ requires forall(i, 0 <= i && i < ballots.length ==> forall(j, 0 <= j && j < ballots.length ==> opaqueIds[i] !== ballots[j].voterId))
+  //@ ensures \result.length === ballots.length
+  //@ ensures forall(i, 0 <= i && i < ballots.length ==> \result[i].ranking === ballots[i].ranking)
+  //@ ensures forall(i, 0 <= i && i < ballots.length ==> ((authMode === "email" && hasDisplayName[i]) ==> \result[i].voterId === opaqueIds[i]))
+  //@ ensures forall(i, 0 <= i && i < ballots.length ==> (!(authMode === "email" && hasDisplayName[i]) ==> \result[i].voterId === ballots[i].voterId))
+  //@ ensures forall(i, 0 <= i && i < ballots.length ==> ((authMode === "email" && hasDisplayName[i]) ==> forall(j, 0 <= j && j < \result.length ==> \result[j].voterId !== ballots[i].voterId)))
+  //@ ensures forall(i, 0 <= i && i < \result.length ==> forall(j, i < j && j < \result.length ==> \result[i].voterId !== \result[j].voterId))
+  const out: Ballot[] = [];
+  for (let i = 0; i < ballots.length; i++) {
+    //@ invariant 0 <= i && i <= ballots.length
+    //@ invariant out.length === i
+    //@ invariant forall(j, 0 <= j && j < i ==> out[j].ranking === ballots[j].ranking)
+    //@ invariant forall(j, 0 <= j && j < i ==> ((authMode === "email" && hasDisplayName[j]) ==> out[j].voterId === opaqueIds[j]))
+    //@ invariant forall(j, 0 <= j && j < i ==> (!(authMode === "email" && hasDisplayName[j]) ==> out[j].voterId === ballots[j].voterId))
+    const b = ballots[i];
+    const id = authMode === "email" && hasDisplayName[i] ? opaqueIds[i] : b.voterId;
+    out.push({ voterId: id, ranking: b.ranking });
+  }
+  return out;
+}
+
+export function redactionPreservesCounts(
+  ballots: Ballot[],
+  redacted: Ballot[],
+  eliminated: ReadonlySet<string>,
+  candidate: string,
+): boolean {
+  //@ requires redacted.length === ballots.length
+  //@ requires forall(i, 0 <= i && i < ballots.length ==> redacted[i].ranking === ballots[i].ranking)
+  //@ ensures \result === (countVotesFor(redacted, eliminated, candidate) === countVotesFor(ballots, eliminated, candidate) && countExhausted(redacted, eliminated) === countExhausted(ballots, eliminated))
+  //@ ensures \result
+  return (
+    countVotesFor(redacted, eliminated, candidate) === countVotesFor(ballots, eliminated, candidate) &&
+    countExhausted(redacted, eliminated) === countExhausted(ballots, eliminated)
+  );
 }
 
 export function findVoterFrom(ballots: Ballot[], voterId: string, idx: number): number {

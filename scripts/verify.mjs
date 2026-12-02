@@ -13,6 +13,11 @@ if (backend === "quint") {
     [resolveLsqCli(), "verify", "specs/runoff.qnt", "--main=runoff_exhaustive", "--invariant=RunoffSafety", "--verifier=tlc"],
     { stdio: "inherit" },
   );
+  execFileSync(
+    process.execPath,
+    [resolveLsqCli(), "verify", "specs/runoff_auth.qnt", "--main=runoff_auth_exhaustive", "--invariant=AuthProtocolSafety", "--verifier=tlc"],
+    { stdio: "inherit" },
+  );
 } else {
   execFileSync(process.execPath, [resolveLscCli(), "check", "--backend=" + backend, "src/tally.ts"], {
     stdio: "inherit",

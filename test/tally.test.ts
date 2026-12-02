@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyPollOp, computeFullRunoff, type PollData } from "../src/engine.js";
-import { ballotConservation, firstActiveChoice } from "../src/tally.js";
+import {
+  applyPollOp,
+  computeFullRunoff,
+  getBallotLabel,
+  redactPollForPublic,
+  type PollData,
+} from "../src/engine.js";
+import { ballotConservation, firstActiveChoice, redactionPreservesCounts } from "../src/tally.js";
 
 test("multi-round instant runoff eliminates lowest candidate and transfers votes to second choice", () => {
   const candidates = ["Ramen", "Tacos", "Sushi"];
@@ -59,9 +65,96 @@ test("revoting overwrites voter ballot without duplicating, and closed polls rej
   assert.equal(late.poll.ballots.length, 1);
 });
 
+test("email-verified poll enforces verified identity, optional display names, and wire-level email redaction", () => {
+  let poll: PollData = {
+    id: "p-email",
+    question: "Next talk?",
+    candidates: ["Formal", "Systems", "ML"],
+    status: "open",
+    authMode: "email",
+    ballots: [],
+    voterLabels: {},
+    createdAt: 1,
+  };
+
+  // Unverified vote rejected
+  const unverified = applyPollOp(poll, {
+    kind: "vote",
+    voterId: "alice@example.com",
+    verifiedEmail: "",
+    ranking: ["Formal"],
+  });
+  assert.equal(unverified.accepted, false);
+
+  // Impersonation rejected (verified as alice, claiming bob)
+  const spoof = applyPollOp(poll, {
+    kind: "vote",
+    voterId: "bob@example.com",
+    verifiedEmail: "alice@example.com",
+    ranking: ["Formal"],
+  });
+  assert.equal(spoof.accepted, false);
+
+  // Alice votes with optional display name "Alice"
+  const v1 = applyPollOp(poll, {
+    kind: "vote",
+    voterId: "alice@example.com",
+    verifiedEmail: "alice@example.com",
+    displayName: "Alice",
+    ranking: ["Formal", "Systems"],
+  });
+  assert.equal(v1.accepted, true);
+  poll = v1.poll;
+
+  // Bob votes leaving display name blank -> full email shown
+  const v2 = applyPollOp(poll, {
+    kind: "vote",
+    voterId: "bob@example.com",
+    verifiedEmail: "bob@example.com",
+    displayName: "",
+    ranking: ["Systems", "ML"],
+  });
+  assert.equal(v2.accepted, true);
+  poll = v2.poll;
+
+  // Wire-level redaction hides Alice's email completely while showing Bob's full email
+  const opaqueMap: Record<string, string> = {
+    "alice@example.com": "v:alice1234",
+    "bob@example.com": "v:bob5678",
+  };
+  const publicPoll = redactPollForPublic(poll, email => opaqueMap[email]);
+  assert.equal(JSON.stringify(publicPoll).includes("alice@example.com"), false);
+  assert.equal(publicPoll.ballots[0].voterId, "v:alice1234");
+  assert.equal(getBallotLabel(publicPoll, publicPoll.ballots[0].voterId), "Alice");
+  assert.equal(publicPoll.ballots[1].voterId, "bob@example.com");
+  assert.equal(getBallotLabel(publicPoll, publicPoll.ballots[1].voterId), "bob@example.com");
+
+  // Verified tally invariance under redaction
+  for (const cand of poll.candidates) {
+    assert.equal(redactionPreservesCounts(poll.ballots, publicPoll.ballots, new Set(), cand), true);
+  }
+  assert.deepEqual(
+    computeFullRunoff(poll.candidates, publicPoll.ballots),
+    computeFullRunoff(poll.candidates, poll.ballots),
+  );
+
+  // Alice updates her ranking and clears display name -> still 2 ballots, now shows full email
+  const v3 = applyPollOp(poll, {
+    kind: "vote",
+    voterId: "alice@example.com",
+    verifiedEmail: "alice@example.com",
+    displayName: "",
+    ranking: ["ML"],
+  });
+  assert.equal(v3.accepted, true);
+  assert.equal(v3.poll.ballots.length, 2);
+  const publicAfterClear = redactPollForPublic(v3.poll, email => opaqueMap[email]);
+  assert.equal(publicAfterClear.ballots[0].voterId, "alice@example.com");
+  assert.equal(getBallotLabel(publicAfterClear, "alice@example.com"), "alice@example.com");
+});
+
 test("scales cleanly past finite Quint bounds (500 voters, exhausted ballots, exact conservation)", () => {
   const candidates = ["C1", "C2", "C3", "C4", "C5"];
-  // Distribution: C1=60 (bullet votes -> exhausts on elimination), C2=90 (-> C5), C3=110 (-> C4), C4=120, C5=120
   const ballots = Array.from({ length: 500 }, (_, i) => ({
     voterId: `voter-${i}`,
     ranking:

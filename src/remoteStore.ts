@@ -1,13 +1,13 @@
 /**
  * RemotePollStore — live multi-client synchronization over Cloudflare Worker
- * HTTP + hibernatable Durable Object WebSockets.
+ * HTTP + hibernatable Durable Object WebSockets, plus Email OTP auth helpers.
  *
  * Injectable transport seams (`RemoteStoreDeps`) allow deterministic testing
  * without monkey-patching globals.
  */
 
-import { applyPollOp, type PollData } from "./engine.js";
-import type { ConnectionState, PollStore } from "./store.js";
+import { applyPollOp, pollAuthMode, type AuthMode, type PollData } from "./engine.js";
+import type { AuthSessionInfo, ConnectionState, PollStore, ViewerInfo, VoteResult } from "./store.js";
 
 export interface PollSocket {
   readonly readyState: number;
@@ -42,12 +42,14 @@ function defaultRemoteDeps(): RemoteStoreDeps {
 export async function createRemotePoll(
   question: string,
   candidates: string[],
+  authMode: AuthMode = "open",
   fetchFn: RemoteStoreDeps["fetch"] = defaultRemoteDeps().fetch,
 ): Promise<{ code: string; creatorToken: string; poll: PollData }> {
   const res = await fetchFn("/api/polls", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, candidates }),
+    body: JSON.stringify({ question, candidates, authMode }),
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -56,8 +58,69 @@ export async function createRemotePoll(
   return (await res.json()) as { code: string; creatorToken: string; poll: PollData };
 }
 
+export async function fetchAuthSession(
+  fetchFn: RemoteStoreDeps["fetch"] = defaultRemoteDeps().fetch,
+): Promise<AuthSessionInfo> {
+  const res = await fetchFn("/api/auth/session", { credentials: "same-origin" });
+  if (!res.ok) {
+    return { email: null, mode: "unconfigured" };
+  }
+  return (await res.json()) as AuthSessionInfo;
+}
+
+export async function requestEmailOtp(
+  email: string,
+  fetchFn: RemoteStoreDeps["fetch"] = defaultRemoteDeps().fetch,
+): Promise<{ sent: boolean; email: string; devCode?: string }> {
+  const res = await fetchFn("/api/auth/otp/send", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    sent?: boolean;
+    email?: string;
+    devCode?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(body.error || `Could not send verification code (${res.status})`);
+  }
+  return { sent: Boolean(body.sent), email: body.email || email, devCode: body.devCode };
+}
+
+export async function verifyEmailOtp(
+  code: string,
+  fetchFn: RemoteStoreDeps["fetch"] = defaultRemoteDeps().fetch,
+): Promise<{ email: string }> {
+  const res = await fetchFn("/api/auth/otp/verify", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { email?: string; error?: string };
+  if (!res.ok || !body.email) {
+    throw new Error(body.error || `Verification failed (${res.status})`);
+  }
+  return { email: body.email };
+}
+
+export async function logoutEmailSession(
+  fetchFn: RemoteStoreDeps["fetch"] = defaultRemoteDeps().fetch,
+): Promise<void> {
+  await fetchFn("/api/auth/logout", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+}
+
 export class RemotePollStore implements PollStore {
   private poll: PollData | null = null;
+  private viewer: ViewerInfo | null = null;
   private connection: ConnectionState = "connecting";
   private listeners = new Set<() => void>();
   private ws?: PollSocket;
@@ -74,6 +137,10 @@ export class RemotePollStore implements PollStore {
 
   getSnapshot(): PollData | null {
     return this.poll;
+  }
+
+  getViewer(): ViewerInfo | null {
+    return this.viewer;
   }
 
   getConnection(): ConnectionState {
@@ -97,19 +164,39 @@ export class RemotePollStore implements PollStore {
     }
   }
 
+  async refresh(): Promise<void> {
+    if (this.stopped) return;
+    try {
+      const res = await this.deps.fetch(`/api/polls/${encodeURIComponent(this.code)}`, {
+        credentials: "same-origin",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { poll: PollData; viewer?: ViewerInfo };
+      if (this.stopped) return;
+      this.poll = data.poll;
+      this.viewer = data.viewer ?? null;
+      this.notify();
+    } catch {
+      // ignore transient refresh failure
+    }
+  }
+
   private async connect(): Promise<void> {
     if (this.stopped) return;
     this.deps.clearTimeout(this.retry);
     this.setConnection("connecting");
     try {
-      const res = await this.deps.fetch(`/api/polls/${encodeURIComponent(this.code)}`);
+      const res = await this.deps.fetch(`/api/polls/${encodeURIComponent(this.code)}`, {
+        credentials: "same-origin",
+      });
       if (!res.ok) {
         this.setConnection("error");
         return;
       }
-      const data = (await res.json()) as { poll: PollData };
+      const data = (await res.json()) as { poll: PollData; viewer?: ViewerInfo };
       if (this.stopped) return;
       this.poll = data.poll;
+      this.viewer = data.viewer ?? null;
       this.notify();
 
       const wsUrl = new URL(`/api/polls/${encodeURIComponent(this.code)}/socket`, this.deps.baseUrl());
@@ -159,29 +246,50 @@ export class RemotePollStore implements PollStore {
     this.retry = this.deps.setTimeout(() => void this.connect(), delay);
   }
 
-  async submitVote(voterId: string, ranking: string[]): Promise<boolean> {
-    if (this.poll) {
-      // Optimistic local validation using the exact verified core
+  async submitVote(voterId: string, ranking: string[], displayName?: string): Promise<VoteResult> {
+    const isEmail = this.poll ? pollAuthMode(this.poll) === "email" : false;
+    if (this.poll && !isEmail) {
+      // Optimistic local validation using the exact verified core (open polls)
       const optimistic = applyPollOp(this.poll, { kind: "vote", voterId, ranking });
-      if (!optimistic.accepted) return false;
+      if (!optimistic.accepted) {
+        return { accepted: false, error: "Ballot rejected — voting is closed." };
+      }
       this.poll = optimistic.poll;
       this.notify();
     }
+    const payload = isEmail
+      ? { displayName: displayName ?? "", ranking }
+      : { voterId, ranking };
     const res = await this.deps.fetch(`/api/polls/${encodeURIComponent(this.code)}/vote`, {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ voterId, ranking }),
+      body: JSON.stringify(payload),
     });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { accepted: boolean; poll: PollData };
-    this.poll = data.poll;
-    this.notify();
-    return data.accepted;
+    const data = (await res.json().catch(() => ({}))) as {
+      accepted?: boolean;
+      poll?: PollData;
+      viewer?: ViewerInfo;
+      error?: string;
+    };
+    if (data.poll) {
+      this.poll = data.poll;
+      if (data.viewer !== undefined) this.viewer = data.viewer;
+      this.notify();
+    }
+    if (!res.ok) {
+      return {
+        accepted: false,
+        error: data.error || (res.status === 401 ? "Verify your email before voting." : "Ballot rejected — voting is closed."),
+      };
+    }
+    return { accepted: Boolean(data.accepted), error: data.error };
   }
 
   private async setStatus(action: "close" | "reopen", creatorToken: string): Promise<boolean> {
     const res = await this.deps.fetch(`/api/polls/${encodeURIComponent(this.code)}/status`, {
       method: "POST",
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${creatorToken}`,

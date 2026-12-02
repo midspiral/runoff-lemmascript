@@ -3,15 +3,16 @@
  *
  * Replays Quint `--mbt` ITF traces from `specs/runoff.qnt` step-by-step against
  * the REAL `RunoffSession` + LemmaScript-verified `src/tally.ts`, asserting
- * exact canonical state equality after every transition (including `Set[str]`
- * eliminated sets and discriminated-union `RoundOutcome` ADTs).
+ * exact canonical state equality after every transition (including `authMode`,
+ * `verifiedVoters`, `Set[str]` eliminated sets, and discriminated-union
+ * `RoundOutcome` ADTs).
  */
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { RunoffSession } from "../src/engine.js";
-import type { RoundOutcome } from "../src/tally.js";
+import type { AuthMode, RoundOutcome } from "../src/tally.js";
 
 async function loadConnect() {
   for (const dir of [process.env.LEMMASCRIPT_QUINT_ROOT, ".tooling/lemmascript-quint", "../lemmascript-quint"].filter(Boolean) as string[]) {
@@ -66,13 +67,19 @@ function createDriver() {
   return {
     step(action: string, picks: Record<string, unknown>) {
       if (action === "init") {
-        session = new RunoffSession(["A", "B", "C"]);
+        const mode: AuthMode = picks.mode === "email" ? "email" : "open";
+        session = new RunoffSession(["A", "B", "C"], mode);
+        return;
+      }
+      if (action === "verifyVoter") {
+        session.verifyVoter(String(picks.v));
         return;
       }
       if (action === "submitVote") {
         const voter = String(picks.v);
+        const verifiedEmail = String(picks.ve ?? "");
         const ranking = (picks.r as unknown[]).map(String);
-        session.submitVote(voter, ranking);
+        session.submitVote(voter, ranking, verifiedEmail);
         return;
       }
       if (action === "closePoll") {
@@ -92,6 +99,8 @@ function createDriver() {
 
     getState() {
       return {
+        authMode: session.authMode,
+        verifiedVoters: new Set(session.verifiedVoters),
         status: session.status,
         ballots: session.ballots,
         eliminated: new Set(session.eliminated),
@@ -111,10 +120,12 @@ const report = await runQuintMBT({
   seed: "0x42",
   invariant: "RunoffSafety",
   decode: { bigint: "number", sets: "set", maps: "map" },
-  requiredActions: ["submitVote", "closePoll", "stepRunoff", "reopenPoll"],
+  requiredActions: ["verifyVoter", "submitVote", "closePoll", "stepRunoff", "reopenPoll"],
   createDriver,
   extractSpecState(decoded: Record<string, unknown>) {
     return {
+      authMode: getVar(decoded, "authMode"),
+      verifiedVoters: getVar(decoded, "verifiedVoters"),
       status: getVar(decoded, "status"),
       ballots: getVar(decoded, "ballots"),
       eliminated: getVar(decoded, "eliminated"),

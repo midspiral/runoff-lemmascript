@@ -11,11 +11,29 @@ import { applyPollOp, type PollData, type PollOp } from "./engine.js";
 
 export type ConnectionState = "local" | "connecting" | "synced" | "offline" | "error";
 
+export interface ViewerInfo {
+  email: string;
+  opaqueId: string;
+  displayName: string;
+}
+
+export interface AuthSessionInfo {
+  email: string | null;
+  mode: "email" | "development" | "unconfigured";
+}
+
+export interface VoteResult {
+  accepted: boolean;
+  error?: string;
+}
+
 export interface PollStore {
   getSnapshot(): PollData | null;
+  getViewer(): ViewerInfo | null;
   getConnection(): ConnectionState;
   subscribe(listener: () => void): () => void;
-  submitVote(voterId: string, ranking: string[]): Promise<boolean>;
+  refresh(): Promise<void>;
+  submitVote(voterId: string, ranking: string[], displayName?: string): Promise<VoteResult>;
   closePoll(creatorToken: string): Promise<boolean>;
   reopenPoll(creatorToken: string): Promise<boolean>;
   stop(): void;
@@ -83,7 +101,10 @@ export function saveVoterName(code: string, name: string): void {
   }
 }
 
-export function createLocalPoll(question: string, candidates: string[]): { code: string; creatorToken: string; poll: PollData } {
+export function createLocalPoll(
+  question: string,
+  candidates: string[],
+): { code: string; creatorToken: string; poll: PollData } {
   const code = shortCode();
   const creatorToken = secretToken();
   const poll: PollData = {
@@ -91,6 +112,7 @@ export function createLocalPoll(question: string, candidates: string[]): { code:
     question: question.trim(),
     candidates,
     status: "open",
+    authMode: "open",
     ballots: [],
     createdAt: Date.now(),
   };
@@ -126,6 +148,10 @@ export class LocalPollStore implements PollStore {
     return this.poll;
   }
 
+  getViewer(): ViewerInfo | null {
+    return null;
+  }
+
   getConnection(): ConnectionState {
     return "local";
   }
@@ -133,6 +159,14 @@ export class LocalPollStore implements PollStore {
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  async refresh(): Promise<void> {
+    const rec = loadLocalPollRecord(this.code);
+    if (rec) {
+      this.poll = rec.poll;
+      this.notify();
+    }
   }
 
   private notify(): void {
@@ -153,8 +187,9 @@ export class LocalPollStore implements PollStore {
     return true;
   }
 
-  async submitVote(voterId: string, ranking: string[]): Promise<boolean> {
-    return this.apply({ kind: "vote", voterId, ranking });
+  async submitVote(voterId: string, ranking: string[]): Promise<VoteResult> {
+    const accepted = this.apply({ kind: "vote", voterId, ranking });
+    return accepted ? { accepted: true } : { accepted: false, error: "Ballot rejected — voting is closed." };
   }
 
   async closePoll(token: string): Promise<boolean> {

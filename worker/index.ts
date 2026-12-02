@@ -1,9 +1,25 @@
 import { DurableObject } from "cloudflare:workers";
-import { applyPollOp, type PollData } from "../src/engine";
+import {
+  applyPollOp,
+  pollAuthMode,
+  redactPollForPublic,
+  type AuthMode,
+  type PollData,
+} from "../src/engine";
+import { resolveVoterId } from "../src/tally";
+import {
+  authenticateEmailOtp,
+  configurationIssue,
+  sendEmailOtp,
+  stytchConfigured,
+  type StytchConfig,
+} from "./stytch";
 
-interface Env {
+export interface Env extends StytchConfig {
   POLLS: DurableObjectNamespace<RunoffPoll>;
   ASSETS: Fetcher;
+  AUTH_SECRET?: string;
+  DEV_AUTH?: string;
 }
 
 interface StoredPoll {
@@ -11,23 +27,41 @@ interface StoredPoll {
   creatorHash: string;
 }
 
+export interface ViewerInfo {
+  email: string;
+  opaqueId: string;
+  displayName: string;
+}
+
 const MAX_BYTES = 256_000;
 const MAX_CANDIDATES = 20;
 const MAX_BALLOTS = 500;
+const OTP_TTL_SECONDS = 10 * 60;
+const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+const DEV_FALLBACK_SECRET = "runoff-local-dev-secret-not-for-production";
 
-const json = (value: unknown, status = 200) =>
-  new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-    },
+const encoder = new TextEncoder();
+
+function json(value: unknown, status = 200, cookies: string[] = []): Response {
+  const headers = new Headers({
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
   });
+  for (const c of cookies) headers.append("Set-Cookie", c);
+  return new Response(JSON.stringify(value), { status, headers });
+}
 
 async function digest(token: string): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const hash = await crypto.subtle.digest("SHA-256", encoder.encode(token));
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Deterministic per-poll opaque ID for wire-level redaction (guaranteed disjoint from emails). */
+export async function opaqueIdFor(pollId: string, email: string): Promise<string> {
+  const hex = await digest(`runoff:opaque:${pollId}:${email.trim().toLowerCase()}`);
+  return `v:${hex.slice(0, 16)}`;
 }
 
 function randomCode(): string {
@@ -43,6 +77,139 @@ function randomSecret(): string {
   return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
 }
 
+function randomSixDigitCode(): string {
+  const bytes = new Uint32Array(1);
+  crypto.getRandomValues(bytes);
+  return String(bytes[0] % 1_000_000).padStart(6, "0");
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+function localDevAuth(request: Request, env: Env): boolean {
+  return env.DEV_AUTH === "local" && isLoopbackHost(new URL(request.url).hostname);
+}
+
+function signingSecret(request: Request, env: Env): string | null {
+  const s = env.AUTH_SECRET?.trim();
+  if (s && s.length >= 16) return s;
+  if (localDevAuth(request, env)) return DEV_FALLBACK_SECRET;
+  return null;
+}
+
+function emailAuthMode(request: Request, env: Env): "email" | "development" | "unconfigured" {
+  const hasSecret = signingSecret(request, env) !== null;
+  if (!hasSecret) return "unconfigured";
+  if (stytchConfigured(env)) return "email";
+  if (localDevAuth(request, env)) return "development";
+  return "unconfigured";
+}
+
+function b64urlEncode(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function b64urlDecodeBytes(input: string): Uint8Array<ArrayBuffer> | null {
+  try {
+    const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((input.length + 3) % 4);
+    const bin = atob(padded);
+    const out = new Uint8Array(new ArrayBuffer(bin.length));
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function importHmacKey(secret: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+async function signToken(payload: Record<string, unknown>, secret: string, ttlSec: number): Promise<string> {
+  const body = { ...payload, exp: Math.floor(Date.now() / 1000) + ttlSec };
+  const data = b64urlEncode(encoder.encode(JSON.stringify(body)));
+  const sig = new Uint8Array(
+    await crypto.subtle.sign("HMAC", await importHmacKey(secret), encoder.encode(data)),
+  );
+  return `${data}.${b64urlEncode(sig)}`;
+}
+
+async function verifyToken(token: string, secret: string): Promise<Record<string, unknown> | null> {
+  const dot = token.indexOf(".");
+  if (dot <= 0) return null;
+  const data = token.slice(0, dot);
+  const sigStr = token.slice(dot + 1);
+  const sigBytes = b64urlDecodeBytes(sigStr);
+  if (!sigBytes) return null;
+  const ok = await crypto.subtle.verify(
+    "HMAC",
+    await importHmacKey(secret),
+    sigBytes,
+    encoder.encode(data),
+  );
+  if (!ok) return null;
+  const rawBytes = b64urlDecodeBytes(data);
+  if (!rawBytes) return null;
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(rawBytes)) as Record<string, unknown>;
+    if (typeof parsed.exp !== "number" || parsed.exp <= Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function cookieName(request: Request, name: string): string {
+  const secure = new URL(request.url).protocol === "https:";
+  return `${secure ? "__Host-" : ""}runoff_${name}`;
+}
+
+function readCookie(request: Request, name: string): string {
+  const target = cookieName(request, name) + "=";
+  const header = request.headers.get("Cookie");
+  if (!header) return "";
+  for (const part of header.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(target)) return trimmed.slice(target.length);
+  }
+  return "";
+}
+
+function serializeCookie(request: Request, name: string, value: string, maxAgeSec: number): string {
+  const secure = new URL(request.url).protocol === "https:";
+  return `${cookieName(request, name)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure ? "; Secure" : ""}`;
+}
+
+async function verifiedSessionEmail(request: Request, env: Env): Promise<string | null> {
+  const secret = signingSecret(request, env);
+  if (!secret) return null;
+  const raw = readCookie(request, "session");
+  if (!raw) return null;
+  const payload = await verifyToken(raw, secret);
+  if (!payload || payload.k !== "session" || typeof payload.email !== "string" || !payload.email) {
+    return null;
+  }
+  return payload.email.trim().toLowerCase();
+}
+
+function normalizeEmail(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim().toLowerCase();
+  if (!clean || clean.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return null;
+  return clean;
+}
+
 export class RunoffPoll extends DurableObject<Env> {
   private record: StoredPoll | undefined;
 
@@ -51,6 +218,25 @@ export class RunoffPoll extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.record = await ctx.storage.get<StoredPoll>("poll");
     });
+  }
+
+  private async buildPublicPoll(poll: PollData): Promise<PollData> {
+    if (pollAuthMode(poll) !== "email") return poll;
+    const map = new Map<string, string>();
+    for (const b of poll.ballots) {
+      map.set(b.voterId, await opaqueIdFor(poll.id, b.voterId));
+    }
+    return redactPollForPublic(poll, email => map.get(email)!);
+  }
+
+  private async buildViewer(poll: PollData, viewerEmail: string): Promise<ViewerInfo | undefined> {
+    if (pollAuthMode(poll) !== "email" || !viewerEmail) return undefined;
+    const normalized = viewerEmail.trim().toLowerCase();
+    return {
+      email: normalized,
+      opaqueId: await opaqueIdFor(poll.id, normalized),
+      displayName: poll.voterLabels?.[normalized] ?? "",
+    };
   }
 
   private send(ws: WebSocket, data: unknown) {
@@ -65,9 +251,10 @@ export class RunoffPoll extends DurableObject<Env> {
     }
   }
 
-  private broadcast() {
+  private async broadcast() {
     if (!this.record) return;
-    const payload = { type: "state", poll: this.record.poll };
+    const publicPoll = await this.buildPublicPoll(this.record.poll);
+    const payload = { type: "state", poll: publicPoll };
     for (const ws of this.ctx.getWebSockets()) {
       this.send(ws, payload);
     }
@@ -97,6 +284,7 @@ export class RunoffPoll extends DurableObject<Env> {
           if (this.record) return json({ error: "Poll already exists." }, 409);
           const id = String(body.id || "").trim();
           const question = String(body.question || "").trim().slice(0, 160);
+          const authMode: AuthMode = body.authMode === "email" ? "email" : "open";
           const rawCandidates = Array.isArray(body.candidates) ? body.candidates : [];
           const candidates: string[] = [];
           const seen = new Set<string>();
@@ -118,7 +306,9 @@ export class RunoffPoll extends DurableObject<Env> {
             question,
             candidates,
             status: "open",
+            authMode,
             ballots: [],
+            ...(authMode === "email" ? { voterLabels: {} } : {}),
             createdAt: Date.now(),
           };
           const created: StoredPoll = { poll, creatorHash: await digest(creatorToken) };
@@ -130,29 +320,57 @@ export class RunoffPoll extends DurableObject<Env> {
         if (!this.record) return json({ error: "Poll not found." }, 404);
 
         if (request.method === "GET") {
-          return json({ poll: this.record.poll });
+          const viewerEmail = (url.searchParams.get("viewerEmail") || "").trim().toLowerCase();
+          const publicPoll = await this.buildPublicPoll(this.record.poll);
+          const viewer = await this.buildViewer(this.record.poll, viewerEmail);
+          return json({ poll: publicPoll, ...(viewer ? { viewer } : {}) });
         }
 
         if (request.method === "POST" && url.pathname.endsWith("/vote")) {
-          const voterId = String(body.voterId || "").trim().slice(0, 64);
+          const mode = pollAuthMode(this.record.poll);
+          const verifiedEmail =
+            typeof body.verifiedEmail === "string" ? body.verifiedEmail.trim().toLowerCase() : "";
+          const claimedVoter = String(body.voterId || "").trim().slice(0, 64);
+          const displayName =
+            typeof body.displayName === "string" ? body.displayName.trim().slice(0, 64) : undefined;
           const ranking = Array.isArray(body.ranking) ? body.ranking.map(x => String(x)) : [];
+
+          if (mode === "email") {
+            if (!verifiedEmail) {
+              return json({ error: "Verify your email before voting in this poll." }, 401);
+            }
+            if (claimedVoter && claimedVoter.toLowerCase() !== verifiedEmail) {
+              return json({ error: "You can only submit or update a ballot for your verified email." }, 403);
+            }
+          }
+
+          const effectiveVoterId = resolveVoterId(mode, claimedVoter, verifiedEmail);
+
           if (
             this.record.poll.ballots.length >= MAX_BALLOTS &&
-            !this.record.poll.ballots.some(b => b.voterId === voterId)
+            !this.record.poll.ballots.some(b => b.voterId === effectiveVoterId)
           ) {
             return json({ error: "Poll ballot limit reached." }, 400);
           }
+
           const { poll: next, accepted } = applyPollOp(this.record.poll, {
             kind: "vote",
-            voterId,
+            voterId: effectiveVoterId,
+            verifiedEmail,
+            displayName,
             ranking,
           });
           if (accepted) {
             this.record = { ...this.record, poll: next };
             await this.ctx.storage.put("poll", this.record);
-            this.broadcast();
+            await this.broadcast();
           }
-          return json({ accepted, poll: this.record.poll }, accepted ? 200 : 409);
+          const publicPoll = await this.buildPublicPoll(this.record.poll);
+          const viewer = await this.buildViewer(this.record.poll, verifiedEmail);
+          return json(
+            { accepted, poll: publicPoll, ...(viewer ? { viewer } : {}) },
+            accepted ? 200 : 409,
+          );
         }
 
         if (request.method === "POST" && url.pathname.endsWith("/status")) {
@@ -166,9 +384,10 @@ export class RunoffPoll extends DurableObject<Env> {
           if (accepted) {
             this.record = { ...this.record, poll: next };
             await this.ctx.storage.put("poll", this.record);
-            this.broadcast();
+            await this.broadcast();
           }
-          return json({ accepted, poll: this.record.poll });
+          const publicPoll = await this.buildPublicPoll(this.record.poll);
+          return json({ accepted, poll: publicPoll });
         }
 
         return json({ error: "Unknown poll action." }, 404);
@@ -191,19 +410,32 @@ export class RunoffPoll extends DurableObject<Env> {
           return;
         }
         if (msg.type === "hello") {
-          this.send(ws, { type: "state", poll: this.record.poll });
+          const publicPoll = await this.buildPublicPoll(this.record.poll);
+          this.send(ws, { type: "state", poll: publicPoll });
           return;
         }
         if (msg.type === "vote") {
+          if (pollAuthMode(this.record.poll) === "email") {
+            this.send(ws, {
+              type: "error",
+              message: "Email-verified polls require authenticated HTTP voting.",
+            });
+            return;
+          }
           const voterId = String(msg.voterId || "").trim().slice(0, 64);
           const ranking = Array.isArray(msg.ranking) ? msg.ranking.map(x => String(x)) : [];
-          const { poll: next, accepted } = applyPollOp(this.record.poll, { kind: "vote", voterId, ranking });
+          const { poll: next, accepted } = applyPollOp(this.record.poll, {
+            kind: "vote",
+            voterId,
+            ranking,
+          });
           if (accepted) {
             this.record = { ...this.record, poll: next };
             await this.ctx.storage.put("poll", this.record);
-            this.broadcast();
+            await this.broadcast();
           } else {
-            this.send(ws, { type: "state", poll: this.record.poll });
+            const publicPoll = await this.buildPublicPoll(this.record.poll);
+            this.send(ws, { type: "state", poll: publicPoll });
           }
           return;
         }
@@ -238,9 +470,134 @@ export default {
       return json({ error: "Origin not allowed." }, 403);
     }
 
+    // ── Email OTP Authentication Endpoints ───────────────────────
+    if (url.pathname === "/api/auth/session" && request.method === "GET") {
+      const mode = emailAuthMode(request, env);
+      const email = await verifiedSessionEmail(request, env);
+      return json({ email, mode });
+    }
+
+    if (url.pathname === "/api/auth/otp/send" && request.method === "POST") {
+      const mode = emailAuthMode(request, env);
+      const secret = signingSecret(request, env);
+      if (mode === "unconfigured" || !secret) {
+        const issue = configurationIssue(env);
+        if (issue) console.error("Email verification configuration issue", issue);
+        return json({ error: "Email verification is not configured on this server." }, 503);
+      }
+      try {
+        const body = (await request.json()) as { email?: unknown };
+        const email = normalizeEmail(body.email);
+        if (!email) return json({ error: "Enter a valid email address." }, 400);
+
+        if (mode === "development") {
+          const devCode = randomSixDigitCode();
+          const challenge = await signToken(
+            { k: "otp", email, methodId: "dev", devCodeHash: await digest(devCode) },
+            secret,
+            OTP_TTL_SECONDS,
+          );
+          return json(
+            { sent: true, email, devCode },
+            200,
+            [serializeCookie(request, "otp", challenge, OTP_TTL_SECONDS)],
+          );
+        }
+
+        const { methodId } = await sendEmailOtp(env, email);
+        const challenge = await signToken(
+          { k: "otp", email, methodId },
+          secret,
+          OTP_TTL_SECONDS,
+        );
+        return json(
+          { sent: true, email },
+          200,
+          [serializeCookie(request, "otp", challenge, OTP_TTL_SECONDS)],
+        );
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "Could not send verification code." },
+          502,
+        );
+      }
+    }
+
+    if (url.pathname === "/api/auth/otp/verify" && request.method === "POST") {
+      const mode = emailAuthMode(request, env);
+      const secret = signingSecret(request, env);
+      if (mode === "unconfigured" || !secret) {
+        return json({ error: "Email verification is not configured on this server." }, 503);
+      }
+      try {
+        const body = (await request.json()) as { code?: unknown };
+        const code = typeof body.code === "string" ? body.code.trim() : "";
+        if (!/^\d{6}$/.test(code)) {
+          return json({ error: "Enter the 6-digit verification code." }, 400);
+        }
+        const rawChallenge = readCookie(request, "otp");
+        if (!rawChallenge) {
+          return json({ error: "Request a verification code in this browser first." }, 401);
+        }
+        const challenge = await verifyToken(rawChallenge, secret);
+        if (
+          !challenge ||
+          challenge.k !== "otp" ||
+          typeof challenge.email !== "string" ||
+          typeof challenge.methodId !== "string"
+        ) {
+          return json({ error: "Verification code expired. Request a new code." }, 401);
+        }
+
+        let verified: { email: string } | null = null;
+        if (typeof challenge.devCodeHash === "string") {
+          if (mode === "development" && (await digest(code)) === challenge.devCodeHash) {
+            verified = { email: challenge.email.trim().toLowerCase() };
+          }
+        } else if (mode === "email") {
+          verified = await authenticateEmailOtp(env, challenge.methodId, code, challenge.email);
+        }
+
+        if (!verified) {
+          return json({ error: "Invalid or expired verification code." }, 401);
+        }
+
+        const sessionToken = await signToken(
+          { k: "session", email: verified.email },
+          secret,
+          SESSION_TTL_SECONDS,
+        );
+        return json({ email: verified.email }, 200, [
+          serializeCookie(request, "session", sessionToken, SESSION_TTL_SECONDS),
+          serializeCookie(request, "otp", "", 0),
+        ]);
+      } catch {
+        return json({ error: "Invalid verification request." }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/auth/logout" && request.method === "POST") {
+      return json({ ok: true }, 200, [
+        serializeCookie(request, "session", "", 0),
+        serializeCookie(request, "otp", "", 0),
+      ]);
+    }
+
+    // ── Poll Endpoints ───────────────────────────────────────────
     if (request.method === "POST" && url.pathname === "/api/polls") {
       try {
-        const body = (await request.json()) as { question?: unknown; candidates?: unknown };
+        const body = (await request.json()) as {
+          question?: unknown;
+          candidates?: unknown;
+          authMode?: unknown;
+        };
+        const authMode: AuthMode = body.authMode === "email" ? "email" : "open";
+        if (authMode === "email" && emailAuthMode(request, env) === "unconfigured") {
+          return json(
+            { error: "Email-verified polls are not configured on this server." },
+            503,
+          );
+        }
         const code = randomCode();
         const creatorToken = randomSecret();
         const stub = env.POLLS.getByName(code);
@@ -252,6 +609,7 @@ export default {
               id: code,
               question: body.question,
               candidates: body.candidates,
+              authMode,
               creatorToken,
             }),
           }),
@@ -266,7 +624,63 @@ export default {
 
     const match = /^\/api\/polls\/([a-z0-9]{4,24})(\/socket|\/vote|\/status)?$/.exec(url.pathname);
     if (match) {
-      return env.POLLS.getByName(match[1]).fetch(request);
+      const code = match[1];
+      const suffix = match[2] ?? "";
+      const stub = env.POLLS.getByName(code);
+
+      if (suffix === "/socket") {
+        return stub.fetch(request);
+      }
+
+      if (suffix === "" && request.method === "GET") {
+        const viewerEmail = await verifiedSessionEmail(request, env);
+        const internalUrl = new URL(`/api/polls/${code}`, "https://do.internal");
+        if (viewerEmail) internalUrl.searchParams.set("viewerEmail", viewerEmail);
+        return stub.fetch(new Request(internalUrl.toString(), { method: "GET" }));
+      }
+
+      if (suffix === "/vote" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > MAX_BYTES) return json({ error: "Payload too large." }, 413);
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        } catch {
+          return json({ error: "Invalid JSON." }, 400);
+        }
+        const verifiedEmail = (await verifiedSessionEmail(request, env)) ?? "";
+        // Construct a clean internal DO request so client headers/body can never spoof verifiedEmail.
+        return stub.fetch(
+          new Request(`https://do.internal/api/polls/${code}/vote`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              voterId: parsed.voterId,
+              displayName: parsed.displayName,
+              ranking: parsed.ranking,
+              verifiedEmail,
+            }),
+          }),
+        );
+      }
+
+      if (suffix === "/status" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > MAX_BYTES) return json({ error: "Payload too large." }, 413);
+        const auth = request.headers.get("Authorization") ?? "";
+        return stub.fetch(
+          new Request(`https://do.internal/api/polls/${code}/status`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(auth ? { Authorization: auth } : {}),
+            },
+            body: raw,
+          }),
+        );
+      }
+
+      return json({ error: "Unknown poll action." }, 404);
     }
 
     return json({ error: "Unknown route." }, 404);

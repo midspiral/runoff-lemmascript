@@ -4,6 +4,8 @@ module tally_contracts {
 
   type PollStatus = str
 
+  type AuthMode = str
+
   type Ballot = {
     voterId: str,
     ranking: List[str],
@@ -94,15 +96,44 @@ module tally_contracts {
   pure def isMajority_valid(votes: int, activeVotes: int): Set[bool] =
     Set(true, false).filter(_r => isMajority_ensures(votes, activeVotes, _r))
 
-  pure def canAcceptBallot(status: PollStatus, voterId: str, ranking: List[str], validCandidates: Set[str]): bool =
-    ((((status == "open") and (voterId != "")) and (ranking.length() > 0)) and ranking.indices().forall(i => (ranking[i]).in(validCandidates)))
+  pure def resolveVoterId_ensures(authMode: AuthMode, claimedVoterId: str, verifiedEmail: str, res: str): bool =
+    (((authMode == "open") implies (res == claimedVoterId))) and
+    (((authMode == "email") implies (res == verifiedEmail)))
 
-  pure def canAcceptBallot_ensures(status: PollStatus, voterId: str, ranking: List[str], validCandidates: Set[str], res: bool): bool =
-    ((res == ((((status == "open") and (voterId != "")) and (ranking.length() > 0)) and ranking.indices().forall(i => (ranking[i]).in(validCandidates)))))
+  pure def canAcceptBallot(status: PollStatus, authMode: AuthMode, voterId: str, verifiedEmail: str, ranking: List[str], validCandidates: Set[str]): bool =
+    (((((status == "open") and (voterId != "")) and ((authMode == "open") or ((verifiedEmail != "") and (voterId == verifiedEmail)))) and (ranking.length() > 0)) and ranking.indices().forall(i => (ranking[i]).in(validCandidates)))
+
+  pure def canAcceptBallot_ensures(status: PollStatus, authMode: AuthMode, voterId: str, verifiedEmail: str, ranking: List[str], validCandidates: Set[str], res: bool): bool =
+    ((res == (((((status == "open") and (voterId != "")) and ((authMode == "open") or ((verifiedEmail != "") and (voterId == verifiedEmail)))) and (ranking.length() > 0)) and ranking.indices().forall(i => (ranking[i]).in(validCandidates)))))
 
   // Nondeterministic oracle: ALL return values permitted by canAcceptBallot's LemmaScript contract
-  pure def canAcceptBallot_valid(status: PollStatus, voterId: str, ranking: List[str], validCandidates: Set[str]): Set[bool] =
-    Set(true, false).filter(_r => canAcceptBallot_ensures(status, voterId, ranking, validCandidates, _r))
+  pure def canAcceptBallot_valid(status: PollStatus, authMode: AuthMode, voterId: str, verifiedEmail: str, ranking: List[str], validCandidates: Set[str]): Set[bool] =
+    Set(true, false).filter(_r => canAcceptBallot_ensures(status, authMode, voterId, verifiedEmail, ranking, validCandidates, _r))
+
+  pure def redactBallots_requires(authMode: AuthMode, ballots: List[Ballot], opaqueIds: List[str], hasDisplayName: List[bool]): bool =
+    ((opaqueIds.length() == ballots.length())) and ((hasDisplayName.length() == ballots.length())) and (ballots.indices().forall(i => (i + 1).to((ballots.length() - 1)).forall(j => (ballots[i].voterId != ballots[j].voterId)))) and (ballots.indices().forall(i => (i + 1).to((ballots.length() - 1)).forall(j => (opaqueIds[i] != opaqueIds[j])))) and (ballots.indices().forall(i => ballots.indices().forall(j => (opaqueIds[i] != ballots[j].voterId))))
+
+  pure def redactBallots_ensures(authMode: AuthMode, ballots: List[Ballot], opaqueIds: List[str], hasDisplayName: List[bool], res: List[Ballot]): bool =
+    ((res.length() == ballots.length())) and
+    (ballots.indices().forall(i => (res[i].ranking == ballots[i].ranking))) and
+    (ballots.indices().forall(i => (((authMode == "email") and hasDisplayName[i]) implies (res[i].voterId == opaqueIds[i])))) and
+    (ballots.indices().forall(i => (not(((authMode == "email") and hasDisplayName[i])) implies (res[i].voterId == ballots[i].voterId)))) and
+    (ballots.indices().forall(i => (((authMode == "email") and hasDisplayName[i]) implies res.indices().forall(j => (res[j].voterId != ballots[i].voterId))))) and
+    (res.indices().forall(i => (i + 1).to((res.length() - 1)).forall(j => (res[i].voterId != res[j].voterId))))
+
+  pure def redactionPreservesCounts_requires(ballots: List[Ballot], redacted: List[Ballot], eliminated: Set[str], candidate: str): bool =
+    ((redacted.length() == ballots.length())) and (ballots.indices().forall(i => (redacted[i].ranking == ballots[i].ranking)))
+
+  pure def redactionPreservesCounts(ballots: List[Ballot], redacted: List[Ballot], eliminated: Set[str], candidate: str): bool =
+    ((countVotesFor(redacted, eliminated, candidate) == countVotesFor(ballots, eliminated, candidate)) and (countExhausted(redacted, eliminated) == countExhausted(ballots, eliminated)))
+
+  pure def redactionPreservesCounts_ensures(ballots: List[Ballot], redacted: List[Ballot], eliminated: Set[str], candidate: str, res: bool): bool =
+    ((res == ((countVotesFor(redacted, eliminated, candidate) == countVotesFor(ballots, eliminated, candidate)) and (countExhausted(redacted, eliminated) == countExhausted(ballots, eliminated))))) and
+    (res)
+
+  // Nondeterministic oracle: ALL return values permitted by redactionPreservesCounts's LemmaScript contract
+  pure def redactionPreservesCounts_valid(ballots: List[Ballot], redacted: List[Ballot], eliminated: Set[str], candidate: str): Set[bool] =
+    Set(true, false).filter(_r => redactionPreservesCounts_ensures(ballots, redacted, eliminated, candidate, _r))
 
   pure def findVoterFrom_requires(ballots: List[Ballot], voterId: str, idx: int): bool =
     ((0 <= idx)) and ((idx <= ballots.length()))

@@ -2,6 +2,8 @@
 
 datatype PollStatus = open | closed
 
+datatype AuthMode = open | email
+
 datatype Ballot = Ballot(voterId: string, ranking: seq<string>)
 
 datatype RoundOutcome = winner(candidate: string, votes: int, activeVotes: int) | eliminate(candidate: string, votes: int, activeVotes: int) | tie(votes: int, activeVotes: int) | empty
@@ -99,6 +101,35 @@ function isMajority(votes: int, activeVotes: int): bool
 
 lemma isMajority_ensures(votes: int, activeVotes: int)
   ensures (isMajority(votes, activeVotes) == ((activeVotes > 0) && ((votes * 2) > activeVotes)))
+{
+}
+
+function resolveVoterId(authMode: AuthMode, claimedVoterId: string, verifiedEmail: string): string
+{
+  if authMode.email? then
+    verifiedEmail
+  else
+    claimedVoterId
+}
+
+lemma resolveVoterId_ensures(authMode: AuthMode, claimedVoterId: string, verifiedEmail: string)
+  ensures (authMode.open? ==> (resolveVoterId(authMode, claimedVoterId, verifiedEmail) == claimedVoterId))
+  ensures (authMode.email? ==> (resolveVoterId(authMode, claimedVoterId, verifiedEmail) == verifiedEmail))
+{
+}
+
+function redactionPreservesCounts(ballots: seq<Ballot>, redacted: seq<Ballot>, eliminated: set<string>, candidate: string): bool
+  requires (|redacted| == |ballots|)
+  requires forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> (redacted[i].ranking == ballots[i].ranking))
+{
+  ((countVotesFor(redacted, eliminated, candidate) == countVotesFor(ballots, eliminated, candidate)) && (countExhausted(redacted, eliminated) == countExhausted(ballots, eliminated)))
+}
+
+lemma redactionPreservesCounts_ensures(ballots: seq<Ballot>, redacted: seq<Ballot>, eliminated: set<string>, candidate: string)
+  requires (|redacted| == |ballots|)
+  requires forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> (redacted[i].ranking == ballots[i].ranking))
+  ensures (redactionPreservesCounts(ballots, redacted, eliminated, candidate) == ((countVotesFor(redacted, eliminated, candidate) == countVotesFor(ballots, eliminated, candidate)) && (countExhausted(redacted, eliminated) == countExhausted(ballots, eliminated))))
+  ensures redactionPreservesCounts(ballots, redacted, eliminated, candidate)
 {
 }
 
@@ -225,10 +256,13 @@ lemma findLowestActive_ensures(candidates: seq<string>, ballots: seq<Ballot>, el
 {
 }
 
-method canAcceptBallot(status: PollStatus, voterId: string, ranking: seq<string>, validCandidates: set<string>) returns (res: bool)
-  ensures (res == (((status.open? && (voterId != "")) && (|ranking| > 0)) && forall i: int :: ((0 <= i) ==> (i < |ranking|) ==> (ranking[i] in validCandidates))))
+method canAcceptBallot(status: PollStatus, authMode: AuthMode, voterId: string, verifiedEmail: string, ranking: seq<string>, validCandidates: set<string>) returns (res: bool)
+  ensures (res == ((((status.open? && (voterId != "")) && (authMode.open? || ((verifiedEmail != "") && (voterId == verifiedEmail)))) && (|ranking| > 0)) && forall i: int :: ((0 <= i) ==> (i < |ranking|) ==> (ranking[i] in validCandidates))))
 {
   if (((!status.open?) || (voterId == "")) || (|ranking| == 0)) {
+    return false;
+  }
+  if (authMode.email? && ((verifiedEmail == "") || (voterId != verifiedEmail))) {
     return false;
   }
   var i := 0;
@@ -243,6 +277,37 @@ method canAcceptBallot(status: PollStatus, voterId: string, ranking: seq<string>
     i := (i + 1);
   }
   return true;
+}
+
+method redactBallots(authMode: AuthMode, ballots: seq<Ballot>, opaqueIds: seq<string>, hasDisplayName: seq<bool>) returns (res: seq<Ballot>)
+  requires (|opaqueIds| == |ballots|)
+  requires (|hasDisplayName| == |ballots|)
+  requires forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> forall j: int :: ((i < j) ==> (j < |ballots|) ==> (ballots[i].voterId != ballots[j].voterId)))
+  requires forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> forall j: int :: ((i < j) ==> (j < |ballots|) ==> (opaqueIds[i] != opaqueIds[j])))
+  requires forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> forall j: int :: ((0 <= j) ==> (j < |ballots|) ==> (opaqueIds[i] != ballots[j].voterId)))
+  ensures (|res| == |ballots|)
+  ensures forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> (res[i].ranking == ballots[i].ranking))
+  ensures forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> authMode.email? ==> hasDisplayName[i] ==> (res[i].voterId == opaqueIds[i]))
+  ensures forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> !((authMode.email? && hasDisplayName[i])) ==> (res[i].voterId == ballots[i].voterId))
+  ensures forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> authMode.email? ==> hasDisplayName[i] ==> forall j: int :: ((0 <= j) ==> (j < |res|) ==> (res[j].voterId != ballots[i].voterId)))
+  ensures forall i: int :: ((0 <= i) ==> (i < |res|) ==> forall j: int :: ((i < j) ==> (j < |res|) ==> (res[i].voterId != res[j].voterId)))
+{
+  var out: seq<Ballot> := [];
+  var i := 0;
+  while (i < |ballots|)
+    invariant (0 <= i)
+    invariant (i <= |ballots|)
+    invariant (|out| == i)
+    invariant forall j: int :: ((0 <= j) ==> (j < i) ==> (out[j].ranking == ballots[j].ranking))
+    invariant forall j: int :: ((0 <= j) ==> (j < i) ==> authMode.email? ==> hasDisplayName[j] ==> (out[j].voterId == opaqueIds[j]))
+    invariant forall j: int :: ((0 <= j) ==> (j < i) ==> !((authMode.email? && hasDisplayName[j])) ==> (out[j].voterId == ballots[j].voterId))
+  {
+    var b := ballots[i];
+    var id := (if (authMode.email? && hasDisplayName[i]) then opaqueIds[i] else b.voterId);
+    out := (out + [Ballot(id, b.ranking)]);
+    i := (i + 1);
+  }
+  return out;
 }
 
 method replaceBallotAt(ballots: seq<Ballot>, idx: int, updated: Ballot) returns (res: seq<Ballot>)

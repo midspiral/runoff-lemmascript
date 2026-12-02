@@ -61,6 +61,7 @@ export function BallotPillChain({ view }: { view: BallotRoundView }) {
 interface RoundCardProps {
   candidates: string[];
   ballots: Ballot[];
+  voterLabels?: Record<string, string>;
   round: RunoffRoundSnapshot;
   prevRound?: RunoffRoundSnapshot;
   isInspected?: boolean;
@@ -70,11 +71,13 @@ interface RoundCardProps {
 export function RoundCard({
   candidates,
   ballots,
+  voterLabels,
   round,
   prevRound,
   isInspected = false,
   onInspect,
 }: RoundCardProps) {
+  const labelOf = (voterId: string) => voterLabels?.[voterId]?.trim() || voterId;
   const need = majorityThreshold(round.activeVotes);
   const elimDetail = analyzeRoundElimination(candidates, ballots, round);
   const attribution = getRoundAttribution(candidates, ballots, round, prevRound);
@@ -136,26 +139,31 @@ export function RoundCard({
             </div>
             {!alreadyOut && voters.length > 0 && (
               <div className="voter-chips">
-                {visibleVoters.map(v => (
-                  <span
-                    key={v.voterId}
-                    className={`voter-chip ${v.arrivedThisRound ? "is-new-transfer" : ""}`}
-                    title={
-                      v.arrivedThisRound
-                        ? `${v.voterId}'s vote just transferred here (${ordinal(v.rankIndex)} choice)`
-                        : v.transferred
-                          ? `${v.voterId}'s ${ordinal(v.rankIndex)} choice`
-                          : `${v.voterId}'s 1st choice`
-                    }
-                  >
-                    {v.voterId}
-                    {v.transferred && (
-                      <span className="voter-chip-rank">
-                        {v.arrivedThisRound ? ` ↳${ordinal(v.rankIndex)}` : ` (${ordinal(v.rankIndex)})`}
-                      </span>
-                    )}
-                  </span>
-                ))}
+                {visibleVoters.map(v => {
+                  const name = labelOf(v.voterId);
+                  return (
+                    <span
+                      key={v.voterId}
+                      className={`voter-chip ${v.arrivedThisRound ? "is-new-transfer" : ""}`}
+                      title={
+                        v.arrivedThisRound
+                          ? `${name}'s vote just transferred here (${ordinal(v.rankIndex)} choice)`
+                          : v.transferred
+                            ? `${name}'s ${ordinal(v.rankIndex)} choice`
+                            : `${name}'s 1st choice`
+                      }
+                    >
+                      {name}
+                      {v.transferred && (
+                        <span className="voter-chip-rank">
+                          {v.arrivedThisRound
+                            ? ` ↳${ordinal(v.rankIndex)}`
+                            : ` (${ordinal(v.rankIndex)})`}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })}
                 {hiddenCount > 0 && <span className="voter-chip">+{hiddenCount} more</span>}
               </div>
             )}
@@ -174,7 +182,7 @@ export function RoundCard({
                   e.exhaustedThisRound ? "is-just-exhausted" : ""
                 }`}
               >
-                {e.voterId}
+                {labelOf(e.voterId)}
                 {e.exhaustedThisRound ? " (new)" : ""}
               </span>
             ))}
@@ -218,13 +226,14 @@ export function RoundCard({
                 <div className="transfer-chips">
                   {elimDetail.transfers.map(t => (
                     <span key={t.to} className="transfer-chip transfer-move">
-                      Next round: +{t.voters.length} → {t.to} ({t.voters.join(", ")})
+                      Next round: +{t.voters.length} → {t.to} (
+                      {t.voters.map(labelOf).join(", ")})
                     </span>
                   ))}
                   {elimDetail.newlyExhausted.length > 0 && (
                     <span className="transfer-chip transfer-exhaust">
                       Next round: {elimDetail.newlyExhausted.length} exhausted (
-                      {elimDetail.newlyExhausted.join(", ")})
+                      {elimDetail.newlyExhausted.map(labelOf).join(", ")})
                     </span>
                   )}
                 </div>

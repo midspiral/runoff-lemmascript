@@ -9,19 +9,32 @@ import {
   canAcceptBallot,
   countExhausted,
   countVotesFor,
+  redactBallots,
+  resolveVoterId,
   tallyRound,
   upsertBallot,
+  type AuthMode,
   type Ballot,
   type PollStatus,
   type RoundOutcome,
 } from "./tally.js";
+
+export type { AuthMode };
 
 export interface PollData {
   id: string;
   question: string;
   candidates: string[];
   status: PollStatus;
+  authMode?: AuthMode;
   ballots: Ballot[];
+  /**
+   * Optional voter display names.
+   * - In Durable Object storage: keyed by canonical voterId (lowercased email).
+   * - In public redacted responses: keyed by the ballot's public voterId (opaqueId),
+   *   so raw emails never appear on the wire when a display name is set.
+   */
+  voterLabels?: Record<string, string>;
   createdAt: number;
 }
 
@@ -43,9 +56,26 @@ export interface FullRunoffResult {
 }
 
 export type PollOp =
-  | { kind: "vote"; voterId: string; ranking: string[] }
+  | {
+      kind: "vote";
+      voterId: string;
+      verifiedEmail?: string;
+      displayName?: string;
+      ranking: string[];
+    }
   | { kind: "close" }
   | { kind: "reopen" };
+
+/** Canonical auth mode for a poll (defaults to "open" for legacy stored polls). */
+export function pollAuthMode(poll: Pick<PollData, "authMode">): AuthMode {
+  return poll.authMode === "email" ? "email" : "open";
+}
+
+/** Public label shown for a ballot in the UI (optional display name, else voterId). */
+export function getBallotLabel(poll: Pick<PollData, "voterLabels">, voterId: string): string {
+  const label = poll.voterLabels?.[voterId]?.trim();
+  return label || voterId;
+}
 
 /** Deduplicate a voter's ranking while preserving preference order. */
 export function sanitizeRanking(ranking: string[], validCandidates: ReadonlySet<string>): string[] {
@@ -66,13 +96,43 @@ export function sanitizeRanking(ranking: string[], validCandidates: ReadonlySet<
  */
 export function applyPollOp(poll: PollData, op: PollOp): { poll: PollData; accepted: boolean } {
   if (op.kind === "vote") {
+    const authMode = pollAuthMode(poll);
     const validSet = new Set(poll.candidates);
     const cleanRanking = sanitizeRanking(op.ranking, validSet);
-    if (!canAcceptBallot(poll.status, op.voterId.trim(), cleanRanking, validSet)) {
+    const verifiedEmail = (op.verifiedEmail ?? "").trim().toLowerCase();
+    const claimed = op.voterId.trim();
+    const effectiveVoterId =
+      authMode === "email"
+        ? claimed
+          ? claimed.toLowerCase()
+          : resolveVoterId("email", "", verifiedEmail)
+        : resolveVoterId("open", claimed, verifiedEmail);
+
+    if (!canAcceptBallot(poll.status, authMode, effectiveVoterId, verifiedEmail, cleanRanking, validSet)) {
       return { poll, accepted: false };
     }
-    const nextBallots = upsertBallot(poll.ballots, op.voterId.trim(), cleanRanking);
-    return { poll: { ...poll, ballots: nextBallots }, accepted: true };
+
+    const nextBallots = upsertBallot(poll.ballots, effectiveVoterId, cleanRanking);
+    let nextLabels = poll.voterLabels;
+    if (authMode === "email" && op.displayName !== undefined) {
+      const cleanLabel = op.displayName.trim().slice(0, 64);
+      const copy: Record<string, string> = { ...(poll.voterLabels ?? {}) };
+      if (cleanLabel) {
+        copy[effectiveVoterId] = cleanLabel;
+      } else {
+        delete copy[effectiveVoterId];
+      }
+      nextLabels = copy;
+    }
+
+    return {
+      poll: {
+        ...poll,
+        ballots: nextBallots,
+        ...(nextLabels !== undefined ? { voterLabels: nextLabels } : {}),
+      },
+      accepted: true,
+    };
   }
   if (op.kind === "close") {
     if (poll.status !== "open") return { poll, accepted: false };
@@ -83,6 +143,39 @@ export function applyPollOp(poll: PollData, op: PollOp): { poll: PollData; accep
     return { poll: { ...poll, status: "open" }, accepted: true };
   }
   return { poll, accepted: false };
+}
+
+/**
+ * Produce the wire-safe public poll snapshot using the LemmaScript-verified
+ * `redactBallots`. For email-verified polls, any voter who set a display name
+ * has their raw email replaced by `opaqueIdFor(email)` everywhere in the payload;
+ * voters who left display name blank keep their full verified email.
+ */
+export function redactPollForPublic(
+  poll: PollData,
+  opaqueIdFor: (email: string) => string,
+): PollData {
+  const authMode = pollAuthMode(poll);
+  if (authMode !== "email") {
+    return poll;
+  }
+  const labels = poll.voterLabels ?? {};
+  const opaqueIds = poll.ballots.map(b => opaqueIdFor(b.voterId));
+  const hasDisplayName = poll.ballots.map(b => Boolean(labels[b.voterId]?.trim()));
+  const redactedBallots = redactBallots("email", poll.ballots, opaqueIds, hasDisplayName);
+  const publicLabels: Record<string, string> = {};
+  for (let i = 0; i < poll.ballots.length; i++) {
+    const lbl = labels[poll.ballots[i].voterId]?.trim();
+    if (lbl) {
+      publicLabels[redactedBallots[i].voterId] = lbl;
+    }
+  }
+  return {
+    ...poll,
+    authMode: "email",
+    ballots: redactedBallots,
+    voterLabels: publicLabels,
+  };
 }
 
 /**
@@ -134,6 +227,8 @@ export function computeFullRunoff(candidates: string[], ballots: Ballot[]): Full
  * (used both by the server/runtime tests and `lemmascript-quint/connect` MBT).
  */
 export class RunoffSession {
+  readonly authMode: AuthMode;
+  verifiedVoters = new Set<string>();
   status: PollStatus = "open";
   ballots: Ballot[] = [];
   eliminated = new Set<string>();
@@ -141,11 +236,22 @@ export class RunoffSession {
   outcome: RoundOutcome = { tag: "empty" };
   roundsRun = 0;
 
-  constructor(public readonly candidates: string[]) {}
+  constructor(
+    public readonly candidates: string[],
+    authMode: AuthMode = "open",
+  ) {
+    this.authMode = authMode;
+  }
 
-  submitVote(voterId: string, ranking: string[]): boolean {
+  verifyVoter(voter: string): boolean {
+    if (this.authMode !== "email" || this.verifiedVoters.has(voter)) return false;
+    this.verifiedVoters.add(voter);
+    return true;
+  }
+
+  submitVote(voterId: string, ranking: string[], verifiedEmail = ""): boolean {
     const valid = new Set(this.candidates);
-    if (!canAcceptBallot(this.status, voterId, ranking, valid)) {
+    if (!canAcceptBallot(this.status, this.authMode, voterId, verifiedEmail, ranking, valid)) {
       return false;
     }
     this.ballots = upsertBallot(this.ballots, voterId, [...ranking]);

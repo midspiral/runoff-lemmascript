@@ -1,6 +1,6 @@
 // Runoff — Multi-Voter Ranked-Choice (Instant-Runoff) Poll Protocol
 //
-// Imports types (including `RoundOutcome` 4-variant ADT and `Set[str]`),
+// Imports types (including `AuthMode`, `RoundOutcome` 4-variant ADT, and `Set[str]`),
 // structural folds (`firstActiveChoice`, `countVotesFor`, `countExhausted`,
 // `sumActiveVotes`), `*_requires`/`*_ensures`, and bounded nondeterministic
 // oracles (`canAcceptBallot_valid`, `findVoter_valid`, `findMajorityWinner_valid`,
@@ -12,6 +12,7 @@ module runoff {
   pure val CANDIDATES: List[str] = ["A", "B", "C"]
   pure val CANDIDATE_SET: Set[str] = Set("A", "B", "C")
   pure val VOTERS: Set[str] = Set("v1", "v2", "v3", "v4")
+  pure val AUTH_MODES: Set[AuthMode] = Set("open", "email")
   pure val RANKINGS: Set[List[str]] = Set(
     ["A"],
     ["B"],
@@ -23,6 +24,9 @@ module runoff {
     ["C", "B", "A"],
   )
 
+  var authMode: AuthMode
+  var initialAuthMode: AuthMode
+  var verifiedVoters: Set[str]
   var status: PollStatus
   var ballots: List[Ballot]
   var eliminated: Set[str]
@@ -30,16 +34,47 @@ module runoff {
   var outcome: RoundOutcome
   var roundsRun: int
   var contractsOk: bool
+  var impersonationOccurred: bool
 
   // Non-vacuity witness counters
   var revoteCount: int
   var lateRejectedCount: int
   var eliminationCount: int
   var reopenCount: int
+  var verifiedVoteCount: int
+  var unverifiedRejectedCount: int
+  var impersonationRejectedCount: int
 
   // ── Actions ──────────────────────────────────────────────────
 
-  action init = all {
+  action init = {
+    nondet mode = AUTH_MODES.oneOf()
+    all {
+      authMode' = mode,
+      initialAuthMode' = mode,
+      verifiedVoters' = Set(),
+      status' = "open",
+      ballots' = [],
+      eliminated' = Set(),
+      finalized' = false,
+      outcome' = Empty,
+      roundsRun' = 0,
+      contractsOk' = true,
+      impersonationOccurred' = false,
+      revoteCount' = 0,
+      lateRejectedCount' = 0,
+      eliminationCount' = 0,
+      reopenCount' = 0,
+      verifiedVoteCount' = 0,
+      unverifiedRejectedCount' = 0,
+      impersonationRejectedCount' = 0,
+    }
+  }
+
+  action initWithMode(mode: AuthMode): bool = all {
+    authMode' = mode,
+    initialAuthMode' = mode,
+    verifiedVoters' = Set(),
     status' = "open",
     ballots' = [],
     eliminated' = Set(),
@@ -47,15 +82,45 @@ module runoff {
     outcome' = Empty,
     roundsRun' = 0,
     contractsOk' = true,
+    impersonationOccurred' = false,
     revoteCount' = 0,
     lateRejectedCount' = 0,
     eliminationCount' = 0,
     reopenCount' = 0,
+    verifiedVoteCount' = 0,
+    unverifiedRejectedCount' = 0,
+    impersonationRejectedCount' = 0,
   }
 
-  // Voter submits or updates a ranked ballot (also models late vote racing with closePoll).
-  action submitVote(voter: str, ranking: List[str]): bool = {
-    val acceptSet = canAcceptBallot_valid(status, voter, ranking, CANDIDATE_SET)
+  // A voter completes email OTP verification.
+  action verifyVoter(voter: str): bool = all {
+    authMode == "email",
+    not(voter.in(verifiedVoters)),
+    authMode' = authMode,
+    initialAuthMode' = initialAuthMode,
+    verifiedVoters' = verifiedVoters.union(Set(voter)),
+    status' = status,
+    ballots' = ballots,
+    eliminated' = eliminated,
+    finalized' = finalized,
+    outcome' = outcome,
+    roundsRun' = roundsRun,
+    contractsOk' = contractsOk,
+    impersonationOccurred' = impersonationOccurred,
+    revoteCount' = revoteCount,
+    lateRejectedCount' = lateRejectedCount,
+    eliminationCount' = eliminationCount,
+    reopenCount' = reopenCount,
+    verifiedVoteCount' = verifiedVoteCount,
+    unverifiedRejectedCount' = unverifiedRejectedCount,
+    impersonationRejectedCount' = impersonationRejectedCount,
+  }
+
+  // Voter submits or updates a ranked ballot.
+  // Models legitimate votes, late votes racing with closePoll, unverified attempts
+  // (verifiedEmail == ""), and impersonation attempts (verifiedEmail != voter).
+  action submitVote(voter: str, verifiedEmail: str, ranking: List[str]): bool = {
+    val acceptSet = canAcceptBallot_valid(status, authMode, voter, verifiedEmail, ranking, CANDIDATE_SET)
     all {
       acceptSet.size() > 0,
       nondet accepted = acceptSet.oneOf()
@@ -70,7 +135,11 @@ module runoff {
             else ballots.append(entry)
           val upsertOk = upsertBallot_requires(ballots, voter, ranking) and
                          upsertBallot_ensures(ballots, voter, ranking, nextBallots)
+          val badAuth = authMode == "email" and (verifiedEmail == "" or verifiedEmail != voter)
           all {
+            authMode' = authMode,
+            initialAuthMode' = initialAuthMode,
+            verifiedVoters' = verifiedVoters,
             status' = status,
             ballots' = nextBallots,
             eliminated' = eliminated,
@@ -78,13 +147,20 @@ module runoff {
             outcome' = outcome,
             roundsRun' = roundsRun,
             contractsOk' = (contractsOk and upsertOk),
+            impersonationOccurred' = (impersonationOccurred or badAuth),
             revoteCount' = if (idx >= 0) revoteCount + 1 else revoteCount,
             lateRejectedCount' = lateRejectedCount,
             eliminationCount' = eliminationCount,
             reopenCount' = reopenCount,
+            verifiedVoteCount' = if (authMode == "email") verifiedVoteCount + 1 else verifiedVoteCount,
+            unverifiedRejectedCount' = unverifiedRejectedCount,
+            impersonationRejectedCount' = impersonationRejectedCount,
           }
         }
       } else all {
+        authMode' = authMode,
+        initialAuthMode' = initialAuthMode,
+        verifiedVoters' = verifiedVoters,
         status' = status,
         ballots' = ballots,
         eliminated' = eliminated,
@@ -92,10 +168,19 @@ module runoff {
         outcome' = outcome,
         roundsRun' = roundsRun,
         contractsOk' = contractsOk,
+        impersonationOccurred' = impersonationOccurred,
         revoteCount' = revoteCount,
         lateRejectedCount' = if (status == "closed") lateRejectedCount + 1 else lateRejectedCount,
         eliminationCount' = eliminationCount,
         reopenCount' = reopenCount,
+        verifiedVoteCount' = verifiedVoteCount,
+        unverifiedRejectedCount' =
+          if (status == "open" and authMode == "email" and verifiedEmail == "") unverifiedRejectedCount + 1
+          else unverifiedRejectedCount,
+        impersonationRejectedCount' =
+          if (status == "open" and authMode == "email" and verifiedEmail != "" and verifiedEmail != voter)
+            impersonationRejectedCount + 1
+          else impersonationRejectedCount,
       },
     }
   }
@@ -103,6 +188,9 @@ module runoff {
   // Poll creator closes voting so ballots are locked for instant-runoff counting.
   action closePoll: bool = all {
     status == "open",
+    authMode' = authMode,
+    initialAuthMode' = initialAuthMode,
+    verifiedVoters' = verifiedVoters,
     status' = "closed",
     ballots' = ballots,
     eliminated' = Set(),
@@ -110,10 +198,14 @@ module runoff {
     outcome' = Empty,
     roundsRun' = 0,
     contractsOk' = contractsOk,
+    impersonationOccurred' = impersonationOccurred,
     revoteCount' = revoteCount,
     lateRejectedCount' = lateRejectedCount,
     eliminationCount' = eliminationCount,
     reopenCount' = reopenCount,
+    verifiedVoteCount' = verifiedVoteCount,
+    unverifiedRejectedCount' = unverifiedRejectedCount,
+    impersonationRejectedCount' = impersonationRejectedCount,
   }
 
   // Advance one Instant-Runoff Voting round using the LemmaScript contract oracles.
@@ -127,6 +219,9 @@ module runoff {
         val nextOutcome: RoundOutcome = Empty
         val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
         all {
+          authMode' = authMode,
+          initialAuthMode' = initialAuthMode,
+          verifiedVoters' = verifiedVoters,
           status' = status,
           ballots' = ballots,
           eliminated' = eliminated,
@@ -134,10 +229,14 @@ module runoff {
           outcome' = nextOutcome,
           roundsRun' = roundsRun + 1,
           contractsOk' = (contractsOk and ensOk),
+          impersonationOccurred' = impersonationOccurred,
           revoteCount' = revoteCount,
           lateRejectedCount' = lateRejectedCount,
           eliminationCount' = eliminationCount,
           reopenCount' = reopenCount,
+          verifiedVoteCount' = verifiedVoteCount,
+          unverifiedRejectedCount' = unverifiedRejectedCount,
+          impersonationRejectedCount' = impersonationRejectedCount,
         }
       } else {
         val winSet = findMajorityWinner_valid(CANDIDATES, ballots, eliminated, activeVotes)
@@ -150,6 +249,9 @@ module runoff {
             val nextOutcome: RoundOutcome = Winner({ candidate: c, votes: v, activeVotes: activeVotes })
             val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
             all {
+              authMode' = authMode,
+              initialAuthMode' = initialAuthMode,
+              verifiedVoters' = verifiedVoters,
               status' = status,
               ballots' = ballots,
               eliminated' = eliminated,
@@ -157,10 +259,14 @@ module runoff {
               outcome' = nextOutcome,
               roundsRun' = roundsRun + 1,
               contractsOk' = (contractsOk and ensOk),
+              impersonationOccurred' = impersonationOccurred,
               revoteCount' = revoteCount,
               lateRejectedCount' = lateRejectedCount,
               eliminationCount' = eliminationCount,
               reopenCount' = reopenCount,
+              verifiedVoteCount' = verifiedVoteCount,
+              unverifiedRejectedCount' = unverifiedRejectedCount,
+              impersonationRejectedCount' = impersonationRejectedCount,
             }
           } else {
             val lowSet = findLowestActive_valid(CANDIDATES, ballots, eliminated)
@@ -171,6 +277,9 @@ module runoff {
                 val nextOutcome: RoundOutcome = Empty
                 val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
                 all {
+                  authMode' = authMode,
+                  initialAuthMode' = initialAuthMode,
+                  verifiedVoters' = verifiedVoters,
                   status' = status,
                   ballots' = ballots,
                   eliminated' = eliminated,
@@ -178,10 +287,14 @@ module runoff {
                   outcome' = nextOutcome,
                   roundsRun' = roundsRun + 1,
                   contractsOk' = (contractsOk and ensOk),
+                  impersonationOccurred' = impersonationOccurred,
                   revoteCount' = revoteCount,
                   lateRejectedCount' = lateRejectedCount,
                   eliminationCount' = eliminationCount,
                   reopenCount' = reopenCount,
+                  verifiedVoteCount' = verifiedVoteCount,
+                  unverifiedRejectedCount' = unverifiedRejectedCount,
+                  impersonationRejectedCount' = impersonationRejectedCount,
                 }
               } else {
                 val lowCand = CANDIDATES[lowIdx]
@@ -190,6 +303,9 @@ module runoff {
                   val nextOutcome: RoundOutcome = Tie({ votes: lowVotes, activeVotes: activeVotes })
                   val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
                   all {
+                    authMode' = authMode,
+                    initialAuthMode' = initialAuthMode,
+                    verifiedVoters' = verifiedVoters,
                     status' = status,
                     ballots' = ballots,
                     eliminated' = eliminated,
@@ -197,15 +313,22 @@ module runoff {
                     outcome' = nextOutcome,
                     roundsRun' = roundsRun + 1,
                     contractsOk' = (contractsOk and ensOk),
+                    impersonationOccurred' = impersonationOccurred,
                     revoteCount' = revoteCount,
                     lateRejectedCount' = lateRejectedCount,
                     eliminationCount' = eliminationCount,
                     reopenCount' = reopenCount,
+                    verifiedVoteCount' = verifiedVoteCount,
+                    unverifiedRejectedCount' = unverifiedRejectedCount,
+                    impersonationRejectedCount' = impersonationRejectedCount,
                   }
                 } else {
                   val nextOutcome: RoundOutcome = Eliminate({ candidate: lowCand, votes: lowVotes, activeVotes: activeVotes })
                   val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
                   all {
+                    authMode' = authMode,
+                    initialAuthMode' = initialAuthMode,
+                    verifiedVoters' = verifiedVoters,
                     status' = status,
                     ballots' = ballots,
                     eliminated' = eliminated.union(Set(lowCand)),
@@ -213,10 +336,14 @@ module runoff {
                     outcome' = nextOutcome,
                     roundsRun' = roundsRun + 1,
                     contractsOk' = (contractsOk and ensOk),
+                    impersonationOccurred' = impersonationOccurred,
                     revoteCount' = revoteCount,
                     lateRejectedCount' = lateRejectedCount,
                     eliminationCount' = eliminationCount + 1,
                     reopenCount' = reopenCount,
+                    verifiedVoteCount' = verifiedVoteCount,
+                    unverifiedRejectedCount' = unverifiedRejectedCount,
+                    impersonationRejectedCount' = impersonationRejectedCount,
                   }
                 }
               },
@@ -230,6 +357,9 @@ module runoff {
   // Poll creator reopens a closed poll, clearing elimination rounds while preserving all ballots.
   action reopenPoll: bool = all {
     status == "closed",
+    authMode' = authMode,
+    initialAuthMode' = initialAuthMode,
+    verifiedVoters' = verifiedVoters,
     status' = "open",
     ballots' = ballots,
     eliminated' = Set(),
@@ -237,14 +367,24 @@ module runoff {
     outcome' = Empty,
     roundsRun' = 0,
     contractsOk' = contractsOk,
+    impersonationOccurred' = impersonationOccurred,
     revoteCount' = revoteCount,
     lateRejectedCount' = lateRejectedCount,
     eliminationCount' = eliminationCount,
     reopenCount' = reopenCount + 1,
+    verifiedVoteCount' = verifiedVoteCount,
+    unverifiedRejectedCount' = unverifiedRejectedCount,
+    impersonationRejectedCount' = impersonationRejectedCount,
   }
 
   action step = any {
-    { nondet v = VOTERS.oneOf(); nondet r = RANKINGS.oneOf(); submitVote(v, r) },
+    { nondet v = VOTERS.oneOf(); verifyVoter(v) },
+    {
+      nondet v = VOTERS.oneOf()
+      nondet ve = verifiedVoters.union(Set("")).oneOf()
+      nondet r = RANKINGS.oneOf()
+      submitVote(v, ve, r)
+    },
     closePoll,
     stepRunoff,
     reopenPoll,
@@ -280,7 +420,17 @@ module runoff {
       countVotesFor(ballots, eliminated, RoundOutcome_candidate(outcome)) == RoundOutcome_votes(outcome)
     )
 
-  // 5. All LemmaScript contract postconditions held on every step
+  // 5. Auth mode never changes after poll creation
+  val AuthModeImmutableInv = authMode == initialAuthMode
+
+  // 6. Email-verified polls only contain ballots from verified emails
+  val VerifiedBallotsOnlyInv =
+    authMode == "email" implies ballots.indices().forall(i => ballots[i].voterId.in(verifiedVoters))
+
+  // 7. No unverified or cross-voter ballot impersonation ever succeeded
+  val NoImpersonationInv = not(impersonationOccurred)
+
+  // 8. All LemmaScript contract postconditions held on every step
   val ContractsInv = contractsOk
 
   val RunoffSafety =
@@ -288,6 +438,9 @@ module runoff {
     BallotConservationInv and
     EliminatedValidInv and
     WinnerSoundInv and
+    AuthModeImmutableInv and
+    VerifiedBallotsOnlyInv and
+    NoImpersonationInv and
     ContractsInv
 
   // ── Non-Vacuity Witnesses ────────────────────────────────────
@@ -296,59 +449,65 @@ module runoff {
   val lateRejectedWitness = lateRejectedCount >= 1
   val multiRoundWinnerWitness = eliminationCount >= 1 and finalized and RoundOutcome_is_winner(outcome)
   val reopenWitness = reopenCount >= 1 and ballots.length() >= 1
+  val verifiedVoteWitness = verifiedVoteCount >= 1
+  val unverifiedRejectedWitness = unverifiedRejectedCount >= 1
+  val impersonationRejectedWitness = impersonationRejectedCount >= 1
 
   // ── Deterministic Protocol Tests (quint test --main=runoff) ──
 
-  // Classic IRV comeback: A leads round 1 (1-1-1? No: 2 A, 1 B, 2 C -> B eliminated, B's vote transfers to C -> C wins 3-2!)
   run multiRoundTransferWinnerTest = {
-    init
-      .then(submitVote("v1", ["A"]))
-      .then(submitVote("v2", ["C"]))
-      .then(submitVote("v3", ["B", "C"]))
+    initWithMode("open")
+      .then(submitVote("v1", "", ["A"]))
+      .then(submitVote("v2", "", ["C"]))
+      .then(submitVote("v3", "", ["B", "C"]))
       .then(closePoll)
-      .then(stepRunoff) // Round 1: A=1, B=1, C=1 -> Tie! Let's add revote to break it cleanly
+      .then(stepRunoff)
       .expect(finalized and RoundOutcome_is_tie(outcome))
       .then(reopenPoll)
-      .then(submitVote("v1", ["A", "B"]))
-      .then(submitVote("v2", ["A", "B"]))
-      .then(submitVote("v3", ["C", "B"]))
+      .then(submitVote("v1", "", ["A", "B"]))
+      .then(submitVote("v2", "", ["A", "B"]))
+      .then(submitVote("v3", "", ["C", "B"]))
       .then(closePoll)
-      .then(stepRunoff) // Round 1: A=2, B=0, C=1 -> A has 2/3 majority -> Winner A!
+      .then(stepRunoff)
       .expect(finalized and RoundOutcome_is_winner(outcome) and RoundOutcome_candidate(outcome) == "A")
   }
 
   run eliminationTransferComebackTest = {
-    init
-      .then(submitVote("v1", ["A"]))
-      .then(submitVote("v2", ["B", "C"]))
-      .then(submitVote("v3", ["C", "A"]))
+    initWithMode("open")
+      .then(submitVote("v1", "", ["A", "B"]))
+      .then(submitVote("v2", "", ["A", "B"]))
+      .then(submitVote("v3", "", ["C", "B"]))
+      .then(submitVote("v4", "", ["B", "C"]))
+      .then(submitVote("v5", "", ["C", "B"]))
       .then(closePoll)
-      // Wait: 1-1-1 is a 3-way tie; make v2 pick ["B", "C"] and v1 ["A", "B"], v3 ["B", "C"] -> B=2 wins directly.
-      // For a genuine elimination round with 3 voters: A=1, B=0, C=1 (no, 3 voters total):
-      // Actually with 3 voters & 3 candidates: (1, 1, 1) ties, (2, 1, 0) has majority!
-      // Wait: what if v1=["C","A"], v2=["A","B"], v3=["B","C"]? That's 1-1-1 tie.
-      // Let's test 4 voters (v1..v4) directly in a run test!
-      .then(reopenPoll)
-      .then(submitVote("v1", ["A", "B"]))
-      .then(submitVote("v2", ["A", "B"]))
-      .then(submitVote("v3", ["C", "B"]))
-      .then(submitVote("v4", ["B", "C"]))
-      .then(submitVote("v5", ["C", "B"]))
-      .then(closePoll)
-      // Round 1: A=2, B=1, C=2 (5 active, need >= 3) -> B eliminated!
       .then(stepRunoff)
       .expect(not(finalized) and RoundOutcome_is_eliminate(outcome) and RoundOutcome_candidate(outcome) == "B")
-      // Round 2: B's vote (v4: ["B", "C"]) transfers to C -> A=2, C=3 -> C wins!
       .then(stepRunoff)
       .expect(finalized and RoundOutcome_is_winner(outcome) and RoundOutcome_candidate(outcome) == "C" and RoundOutcome_votes(outcome) == 3)
   }
 
   run lateVoteRejectedAfterCloseTest = {
-    init
-      .then(submitVote("v1", ["A"]))
+    initWithMode("open")
+      .then(submitVote("v1", "", ["A"]))
       .then(closePoll)
-      .then(submitVote("v2", ["B"]))
+      .then(submitVote("v2", "", ["B"]))
       .expect(ballots.length() == 1 and lateRejectedCount == 1)
+  }
+
+  run emailVerifiedPollAuthTest = {
+    initWithMode("email")
+      // Unverified vote rejected
+      .then(submitVote("v1", "", ["A"]))
+      .expect(ballots.length() == 0 and unverifiedRejectedCount == 1)
+      // Verify v1, then attempt to vote as v2 -> impersonation rejected
+      .then(verifyVoter("v1"))
+      .then(submitVote("v2", "v1", ["B"]))
+      .expect(ballots.length() == 0 and impersonationRejectedCount == 1)
+      // Legitimate verified vote & revote in place
+      .then(submitVote("v1", "v1", ["A", "B"]))
+      .expect(ballots.length() == 1 and verifiedVoteCount == 1)
+      .then(submitVote("v1", "v1", ["C", "B"]))
+      .expect(ballots.length() == 1 and revoteCount == 1 and RunoffSafety)
   }
 }
 
@@ -360,26 +519,53 @@ module runoff_exhaustive {
   pure val CANDIDATES: List[str] = ["A", "B", "C"]
   pure val CANDIDATE_SET: Set[str] = Set("A", "B", "C")
   pure val VOTERS: Set[str] = Set("v1", "v2", "v3")
+  pure val AUTH_MODES: Set[AuthMode] = Set("open", "email")
   pure val RANKINGS: Set[List[str]] = Set(["A", "B"], ["B", "C"], ["C", "A"], ["A"])
 
+  var authMode: AuthMode
+  var initialAuthMode: AuthMode
+  var verifiedVoters: Set[str]
   var status: PollStatus
   var ballots: List[Ballot]
   var eliminated: Set[str]
   var finalized: bool
   var outcome: RoundOutcome
   var contractsOk: bool
+  var impersonationOccurred: bool
 
-  action init = all {
-    status' = "open",
-    ballots' = [],
-    eliminated' = Set(),
-    finalized' = false,
-    outcome' = Empty,
-    contractsOk' = true,
+  action init = {
+    nondet mode = AUTH_MODES.oneOf()
+    all {
+      authMode' = mode,
+      initialAuthMode' = mode,
+      verifiedVoters' = Set(),
+      status' = "open",
+      ballots' = [],
+      eliminated' = Set(),
+      finalized' = false,
+      outcome' = Empty,
+      contractsOk' = true,
+      impersonationOccurred' = false,
+    }
   }
 
-  action submitVote(voter: str, ranking: List[str]): bool = {
-    val acceptSet = canAcceptBallot_valid(status, voter, ranking, CANDIDATE_SET)
+  action verifyVoter(voter: str): bool = all {
+    authMode == "email",
+    not(voter.in(verifiedVoters)),
+    authMode' = authMode,
+    initialAuthMode' = initialAuthMode,
+    verifiedVoters' = verifiedVoters.union(Set(voter)),
+    status' = status,
+    ballots' = ballots,
+    eliminated' = eliminated,
+    finalized' = finalized,
+    outcome' = outcome,
+    contractsOk' = contractsOk,
+    impersonationOccurred' = impersonationOccurred,
+  }
+
+  action submitVote(voter: str, verifiedEmail: str, ranking: List[str]): bool = {
+    val acceptSet = canAcceptBallot_valid(status, authMode, voter, verifiedEmail, ranking, CANDIDATE_SET)
     all {
       acceptSet.size() > 0,
       nondet accepted = acceptSet.oneOf()
@@ -394,34 +580,47 @@ module runoff_exhaustive {
             else ballots.append(entry)
           val upsertOk = upsertBallot_requires(ballots, voter, ranking) and
                          upsertBallot_ensures(ballots, voter, ranking, nextBallots)
+          val badAuth = authMode == "email" and (verifiedEmail == "" or verifiedEmail != voter)
           all {
+            authMode' = authMode,
+            initialAuthMode' = initialAuthMode,
+            verifiedVoters' = verifiedVoters,
             status' = status,
             ballots' = nextBallots,
             eliminated' = eliminated,
             finalized' = finalized,
             outcome' = outcome,
             contractsOk' = (contractsOk and upsertOk),
+            impersonationOccurred' = (impersonationOccurred or badAuth),
           }
         }
       } else all {
+        authMode' = authMode,
+        initialAuthMode' = initialAuthMode,
+        verifiedVoters' = verifiedVoters,
         status' = status,
         ballots' = ballots,
         eliminated' = eliminated,
         finalized' = finalized,
         outcome' = outcome,
         contractsOk' = contractsOk,
+        impersonationOccurred' = impersonationOccurred,
       },
     }
   }
 
   action closePoll: bool = all {
     status == "open",
+    authMode' = authMode,
+    initialAuthMode' = initialAuthMode,
+    verifiedVoters' = verifiedVoters,
     status' = "closed",
     ballots' = ballots,
     eliminated' = Set(),
     finalized' = false,
     outcome' = Empty,
     contractsOk' = contractsOk,
+    impersonationOccurred' = impersonationOccurred,
   }
 
   action stepRunoff: bool = {
@@ -434,12 +633,16 @@ module runoff_exhaustive {
         val nextOutcome: RoundOutcome = Empty
         val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
         all {
+          authMode' = authMode,
+          initialAuthMode' = initialAuthMode,
+          verifiedVoters' = verifiedVoters,
           status' = status,
           ballots' = ballots,
           eliminated' = eliminated,
           finalized' = true,
           outcome' = nextOutcome,
           contractsOk' = (contractsOk and ensOk),
+          impersonationOccurred' = impersonationOccurred,
         }
       } else {
         val winSet = findMajorityWinner_valid(CANDIDATES, ballots, eliminated, activeVotes)
@@ -452,12 +655,16 @@ module runoff_exhaustive {
             val nextOutcome: RoundOutcome = Winner({ candidate: c, votes: v, activeVotes: activeVotes })
             val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
             all {
+              authMode' = authMode,
+              initialAuthMode' = initialAuthMode,
+              verifiedVoters' = verifiedVoters,
               status' = status,
               ballots' = ballots,
               eliminated' = eliminated,
               finalized' = true,
               outcome' = nextOutcome,
               contractsOk' = (contractsOk and ensOk),
+              impersonationOccurred' = impersonationOccurred,
             }
           } else {
             val lowSet = findLowestActive_valid(CANDIDATES, ballots, eliminated)
@@ -470,23 +677,31 @@ module runoff_exhaustive {
                 val nextOutcome: RoundOutcome = Tie({ votes: lowVotes, activeVotes: activeVotes })
                 val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
                 all {
+                  authMode' = authMode,
+                  initialAuthMode' = initialAuthMode,
+                  verifiedVoters' = verifiedVoters,
                   status' = status,
                   ballots' = ballots,
                   eliminated' = eliminated,
                   finalized' = true,
                   outcome' = nextOutcome,
                   contractsOk' = (contractsOk and ensOk),
+                  impersonationOccurred' = impersonationOccurred,
                 }
               } else {
                 val nextOutcome: RoundOutcome = Eliminate({ candidate: lowCand, votes: lowVotes, activeVotes: activeVotes })
                 val ensOk = tallyRound_ensures(CANDIDATES, ballots, eliminated, nextOutcome)
                 all {
+                  authMode' = authMode,
+                  initialAuthMode' = initialAuthMode,
+                  verifiedVoters' = verifiedVoters,
                   status' = status,
                   ballots' = ballots,
                   eliminated' = eliminated.union(Set(lowCand)),
                   finalized' = false,
                   outcome' = nextOutcome,
                   contractsOk' = (contractsOk and ensOk),
+                  impersonationOccurred' = impersonationOccurred,
                 }
               },
             }
@@ -498,16 +713,26 @@ module runoff_exhaustive {
 
   action reopenPoll: bool = all {
     status == "closed",
+    authMode' = authMode,
+    initialAuthMode' = initialAuthMode,
+    verifiedVoters' = verifiedVoters,
     status' = "open",
     ballots' = ballots,
     eliminated' = Set(),
     finalized' = false,
     outcome' = Empty,
     contractsOk' = contractsOk,
+    impersonationOccurred' = impersonationOccurred,
   }
 
   action step = any {
-    { nondet v = VOTERS.oneOf(); nondet r = RANKINGS.oneOf(); submitVote(v, r) },
+    { nondet v = VOTERS.oneOf(); verifyVoter(v) },
+    {
+      nondet v = VOTERS.oneOf()
+      nondet ve = verifiedVoters.union(Set("")).oneOf()
+      nondet r = RANKINGS.oneOf()
+      submitVote(v, ve, r)
+    },
     closePoll,
     stepRunoff,
     reopenPoll,
@@ -529,5 +754,8 @@ module runoff_exhaustive {
       not(RoundOutcome_candidate(outcome).in(eliminated)) and
       isMajority(RoundOutcome_votes(outcome), RoundOutcome_activeVotes(outcome))
     )) and
+    (authMode == initialAuthMode) and
+    (authMode == "email" implies ballots.indices().forall(i => ballots[i].voterId.in(verifiedVoters))) and
+    not(impersonationOccurred) and
     contractsOk
 }

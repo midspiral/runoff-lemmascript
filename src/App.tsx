@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { computeFullRunoff, type PollData } from "./engine.js";
+import { computeFullRunoff, getBallotLabel, pollAuthMode, type PollData } from "./engine.js";
 import HelpPage from "./HelpPage.js";
-import { createRemotePoll, RemotePollStore } from "./remoteStore.js";
+import {
+  createRemotePoll,
+  logoutEmailSession,
+  RemotePollStore,
+  requestEmailOtp,
+  verifyEmailOtp,
+} from "./remoteStore.js";
 import { BallotPillChain, BallotPillLegend, RoundCard } from "./RoundVisuals.js";
 import { inspectBallotInRound, majorityThreshold, ordinal } from "./runoffExplain.js";
 import {
@@ -15,6 +21,7 @@ import {
   type ConnectionState,
   type PollStore,
   type SavedPollMeta,
+  type ViewerInfo,
 } from "./store.js";
 
 const TEMPLATES = [
@@ -102,22 +109,34 @@ export default function App() {
     "Sushi",
     "Wood-Fired Pizza",
   ]);
+  const [requireEmail, setRequireEmail] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Active poll room state
   const storeRef = useRef<PollStore | null>(null);
   const loadedVoterRef = useRef<string | null>(null);
+  const loadedDisplayEmailRef = useRef<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const [poll, setPoll] = useState<PollData | null>(null);
+  const [viewer, setViewer] = useState<ViewerInfo | null>(null);
   const [conn, setConn] = useState<ConnectionState>("connecting");
   const [voterName, setVoterName] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [ranking, setRanking] = useState<string[]>([]);
   const [voteFeedback, setVoteFeedback] = useState<{
     kind: "ok" | "error";
     text: string;
   } | null>(null);
+
+  // Email OTP verification state (for email-verified polls)
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpDevCode, setOtpDevCode] = useState<string | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
   const [copiedWhich, setCopiedWhich] = useState<"vote" | "manage" | null>(null);
   const [showShareGuide, setShowShareGuide] = useState(true);
   // null = automatically follow the latest round; number = pinned to that 0-based round index
@@ -139,8 +158,15 @@ export default function App() {
     storeRef.current?.stop();
     storeRef.current = null;
     loadedVoterRef.current = null;
+    loadedDisplayEmailRef.current = null;
     setVoteFeedback(null);
     setRanking([]);
+    setViewer(null);
+    setDisplayName("");
+    setOtpSentTo(null);
+    setOtpCode("");
+    setOtpDevCode(null);
+    setOtpError(null);
     setShowShareGuide(true);
     setInspectedRoundIdx(null);
     setShowAllRounds(false);
@@ -163,6 +189,7 @@ export default function App() {
     const syncFromStore = () => {
       const snap = store.getSnapshot();
       setPoll(snap);
+      setViewer(store.getViewer());
       setConn(store.getConnection());
       if (snap) {
         rememberPoll({
@@ -184,15 +211,51 @@ export default function App() {
     };
   }, [route.code, route.local, route.manage]);
 
+  const isEmailPoll = poll ? pollAuthMode(poll) === "email" : false;
+
+  // Sync optional display name from verified viewer when switching signed-in email.
+  useEffect(() => {
+    if (!isEmailPoll) return;
+    if (viewer) {
+      if (loadedDisplayEmailRef.current !== viewer.email) {
+        setDisplayName(viewer.displayName);
+        loadedDisplayEmailRef.current = viewer.email;
+      }
+    } else if (loadedDisplayEmailRef.current !== null) {
+      setDisplayName("");
+      loadedDisplayEmailRef.current = null;
+    }
+  }, [isEmailPoll, viewer?.email, viewer?.displayName]);
+
   // Synchronize ranking cleanly when switching between existing voters and new voters.
-  // - Typing a name that already has a ballot loads that ballot into the editor.
-  // - Switching *away* from a loaded existing voter to a brand-new name clears the old
-  //   voter's ranking so you don't accidentally reuse someone else's picks.
-  // - Ranking options first while the name is blank and *then* typing a new name keeps
-  //   your in-progress picks intact.
+  // - Open polls: typing a name that already has a ballot loads that ballot; switching away clears.
+  // - Email-verified polls: once verified, loads the signed-in voter's own ballot if one exists,
+  //   while preserving any in-progress ranking arranged before verifying.
   const trimmedName = voterName.trim();
   useEffect(() => {
     if (!poll) return;
+    if (isEmailPoll) {
+      if (!viewer) {
+        if (loadedVoterRef.current !== null) {
+          setRanking([]);
+          loadedVoterRef.current = null;
+        }
+        return;
+      }
+      const existing =
+        poll.ballots.find(b => b.voterId === viewer.opaqueId || b.voterId === viewer.email) ?? null;
+      if (existing) {
+        if (loadedVoterRef.current !== viewer.email) {
+          setRanking([...existing.ranking]);
+          loadedVoterRef.current = viewer.email;
+        }
+      } else if (loadedVoterRef.current !== null && loadedVoterRef.current !== viewer.email) {
+        setRanking([]);
+        loadedVoterRef.current = null;
+      }
+      return;
+    }
+
     const existing = trimmedName
       ? poll.ballots.find(b => b.voterId === trimmedName) ?? null
       : null;
@@ -206,7 +269,7 @@ export default function App() {
       setRanking([]);
       loadedVoterRef.current = null;
     }
-  }, [poll?.id, poll?.ballots, trimmedName]);
+  }, [poll?.id, poll?.ballots, isEmailPoll, viewer?.email, viewer?.opaqueId, trimmedName]);
 
   const creatorToken = useMemo(() => {
     if (route.manage) return route.manage;
@@ -231,20 +294,31 @@ export default function App() {
   const prevActiveRound = activeRoundIdx > 0 ? runoff?.rounds[activeRoundIdx - 1] : undefined;
 
   const existingBallot = useMemo(() => {
-    if (!poll || !trimmedName) return null;
+    if (!poll) return null;
+    if (isEmailPoll) {
+      if (!viewer) return null;
+      return (
+        poll.ballots.find(b => b.voterId === viewer.opaqueId || b.voterId === viewer.email) ?? null
+      );
+    }
+    if (!trimmedName) return null;
     return poll.ballots.find(b => b.voterId === trimmedName) ?? null;
-  }, [poll, trimmedName]);
+  }, [poll, isEmailPoll, viewer, trimmedName]);
 
   const caseMismatchBallot = useMemo(() => {
-    if (!poll || !trimmedName || existingBallot) return null;
+    if (!poll || isEmailPoll || !trimmedName || existingBallot) return null;
     const lower = trimmedName.toLowerCase();
     return poll.ballots.find(b => b.voterId.toLowerCase() === lower) ?? null;
-  }, [poll, trimmedName, existingBallot]);
+  }, [poll, isEmailPoll, trimmedName, existingBallot]);
 
   const hasUnsavedEdits = useMemo(() => {
     if (!existingBallot) return ranking.length > 0;
-    return !rankingsEqual(ranking, existingBallot.ranking);
-  }, [existingBallot, ranking]);
+    const rankingChanged = !rankingsEqual(ranking, existingBallot.ranking);
+    if (isEmailPoll) {
+      return rankingChanged || displayName.trim() !== (viewer?.displayName ?? "");
+    }
+    return rankingChanged;
+  }, [existingBallot, ranking, isEmailPoll, displayName, viewer]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -265,7 +339,7 @@ export default function App() {
     setCreateError(null);
     setCreating(true);
     try {
-      const created = await createRemotePoll(q, cleaned);
+      const created = await createRemotePoll(q, cleaned, requireEmail ? "email" : "open");
       rememberPoll({
         code: created.code,
         question: created.poll.question,
@@ -275,11 +349,19 @@ export default function App() {
       });
       setRanking([]);
       navigateTo({ code: created.code, manage: created.creatorToken, local: false, help: false });
-    } catch {
-      // Fallback gracefully to LocalPollStore when running without Worker backend
-      const local = createLocalPoll(q, cleaned);
-      setRanking([]);
-      navigateTo({ code: local.code, manage: local.creatorToken, local: true, help: false });
+    } catch (err) {
+      if (requireEmail) {
+        setCreateError(
+          err instanceof Error
+            ? err.message
+            : "Email-verified polls require the live server.",
+        );
+      } else {
+        // Fallback gracefully to LocalPollStore when running without Worker backend
+        const local = createLocalPoll(q, cleaned);
+        setRanking([]);
+        navigateTo({ code: local.code, manage: local.creatorToken, local: true, help: false });
+      }
     } finally {
       setCreating(false);
     }
@@ -299,22 +381,107 @@ export default function App() {
     navigateTo({ code: demo.code, manage: demo.creatorToken, local: true, help: false });
   };
 
+  const handleSendOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = otpEmail.trim();
+    if (!clean) {
+      setOtpError("Enter your email address.");
+      return;
+    }
+    setOtpBusy(true);
+    setOtpError(null);
+    try {
+      const res = await requestEmailOtp(clean);
+      setOtpSentTo(res.email);
+      setOtpCode("");
+      setOtpDevCode(res.devCode ?? null);
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : "Could not send verification code.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = otpCode.trim();
+    if (!/^\d{6}$/.test(clean)) {
+      setOtpError("Enter the 6-digit verification code.");
+      return;
+    }
+    setOtpBusy(true);
+    setOtpError(null);
+    try {
+      await verifyEmailOtp(clean);
+      setOtpSentTo(null);
+      setOtpCode("");
+      setOtpDevCode(null);
+      setVoteFeedback(null);
+      await storeRef.current?.refresh();
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : "Invalid or expired verification code.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleSignOutEmail = async () => {
+    setOtpBusy(true);
+    setOtpError(null);
+    try {
+      await logoutEmailSession();
+      setOtpSentTo(null);
+      setOtpCode("");
+      setOtpDevCode(null);
+      setVoteFeedback(null);
+      await storeRef.current?.refresh();
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
   const handleSubmitVote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!storeRef.current || !poll) return;
+    if (ranking.length === 0) {
+      setVoteFeedback({ kind: "error", text: "Rank at least one choice before submitting." });
+      return;
+    }
+    if (isEmailPoll) {
+      if (!viewer) {
+        setVoteFeedback({ kind: "error", text: "Verify your email above before submitting." });
+        return;
+      }
+      const alreadyVoted = Boolean(existingBallot);
+      const cleanDisplay = displayName.trim();
+      const result = await storeRef.current.submitVote(viewer.email, ranking, cleanDisplay);
+      if (result.accepted) {
+        loadedVoterRef.current = viewer.email;
+        const shownAs = cleanDisplay || viewer.email;
+        setVoteFeedback({
+          kind: "ok",
+          text: alreadyVoted
+            ? `Updated your verified ballot (shown as ${shownAs}; total ballots unchanged).`
+            : `Recorded verified ballot (shown as ${shownAs}).`,
+        });
+      } else {
+        setVoteFeedback({
+          kind: "error",
+          text: result.error || "Ballot rejected — voting is closed.",
+        });
+      }
+      return;
+    }
+
     const who = voterName.trim();
     if (!who) {
       setVoteFeedback({ kind: "error", text: "Enter your name first." });
       return;
     }
-    if (ranking.length === 0) {
-      setVoteFeedback({ kind: "error", text: "Rank at least one choice before submitting." });
-      return;
-    }
     saveVoterName(poll.id, who);
     const alreadyVoted = poll.ballots.some(b => b.voterId === who);
-    const ok = await storeRef.current.submitVote(who, ranking);
-    if (ok) {
+    const result = await storeRef.current.submitVote(who, ranking);
+    if (result.accepted) {
       loadedVoterRef.current = who;
       setVoteFeedback({
         kind: "ok",
@@ -323,7 +490,7 @@ export default function App() {
           : `Added new ballot for ${who}.`,
       });
     } else {
-      setVoteFeedback({ kind: "error", text: "Ballot rejected — voting is closed." });
+      setVoteFeedback({ kind: "error", text: result.error || "Ballot rejected — voting is closed." });
     }
   };
 
@@ -550,6 +717,26 @@ export default function App() {
                   </button>
                 </div>
 
+                <div className="field">
+                  <label className={`auth-toggle ${requireEmail ? "is-active" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={requireEmail}
+                      onChange={e => {
+                        setRequireEmail(e.target.checked);
+                        setCreateError(null);
+                      }}
+                    />
+                    <div>
+                      <div className="auth-toggle-title">Require verified email</div>
+                      <div className="auth-toggle-desc">
+                        Voters verify their email with a 6-digit code (1 ballot per email) and can
+                        optionally set a display name instead of showing their email.
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
                 {createError && <div className="notice notice-closed">{createError}</div>}
 
                 <button type="submit" className="btn btn-primary" disabled={creating}>
@@ -644,6 +831,14 @@ export default function App() {
                 <span className="pill">
                   {runoff.rounds.length} runoff round{runoff.rounds.length === 1 ? "" : "s"}
                 </span>
+                {isEmailPoll && (
+                  <span
+                    className="pill pill-open"
+                    title="Voters confirm their email with a 6-digit code (1 ballot per verified email)"
+                  >
+                    Email Verified
+                  </span>
+                )}
                 {route.local && (
                   <span className="pill pill-warn" title="Stored locally in this browser">
                     Local sandbox
@@ -664,7 +859,8 @@ export default function App() {
                 >
                   Share Vote Link
                 </button>{" "}
-                to invite voters (no login required). Keep your{" "}
+                to invite voters ({isEmailPoll ? "email verification required" : "no login required"}
+                ). Keep your{" "}
                 <button
                   type="button"
                   className="inline-link"
@@ -702,95 +898,235 @@ export default function App() {
                   </div>
                 )}
 
+                {isEmailPoll && !viewer && poll.status === "open" && (
+                  <div className="otp-panel">
+                    <div className="otp-panel-head">
+                      <span className="pill pill-open">EMAIL VERIFICATION</span>
+                      <span className="otp-panel-caption">1 ballot per verified email</span>
+                    </div>
+
+                    {!otpSentTo ? (
+                      <form onSubmit={e => void handleSendOtp(e)} className="otp-form">
+                        <label htmlFor="otp-email">Your Email Address</label>
+                        <div className="otp-row">
+                          <input
+                            id="otp-email"
+                            type="email"
+                            className="text-input"
+                            autoComplete="email"
+                            maxLength={254}
+                            value={otpEmail}
+                            disabled={otpBusy}
+                            onChange={e => {
+                              setOtpEmail(e.target.value);
+                              setOtpError(null);
+                            }}
+                            placeholder="you@example.com"
+                          />
+                          <button type="submit" className="btn btn-primary" disabled={otpBusy}>
+                            {otpBusy ? "Sending…" : "Send code"}
+                          </button>
+                        </div>
+                        <p className="field-hint">
+                          We&apos;ll email a 6-digit verification code. You can arrange your ranking
+                          below while you wait.
+                        </p>
+                      </form>
+                    ) : (
+                      <form onSubmit={e => void handleVerifyOtp(e)} className="otp-form">
+                        <div className="field-label-row">
+                          <label htmlFor="otp-code">
+                            6-digit code sent to <strong>{otpSentTo}</strong>
+                          </label>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            disabled={otpBusy}
+                            onClick={() => {
+                              setOtpSentTo(null);
+                              setOtpCode("");
+                              setOtpDevCode(null);
+                              setOtpError(null);
+                            }}
+                          >
+                            Change email
+                          </button>
+                        </div>
+                        {otpDevCode && (
+                          <div className="otp-dev-badge">
+                            Local dev mode · code: <code>{otpDevCode}</code>
+                          </div>
+                        )}
+                        <div className="otp-row">
+                          <input
+                            id="otp-code"
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            className="text-input otp-code-input"
+                            value={otpCode}
+                            disabled={otpBusy}
+                            onChange={e => {
+                              setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                              setOtpError(null);
+                            }}
+                            placeholder="123456"
+                          />
+                          <button
+                            type="submit"
+                            className="btn btn-primary"
+                            disabled={otpBusy || otpCode.length !== 6}
+                          >
+                            {otpBusy ? "Verifying…" : "Verify"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {otpError && <div className="notice notice-closed">{otpError}</div>}
+                  </div>
+                )}
+
                 <form onSubmit={e => void handleSubmitVote(e)}>
-                  <div className="field">
-                    <div className="field-label-row">
-                      <label htmlFor="voter-name">Voter Name</label>
-                      {hasVoted && poll.status === "open" && (
-                        <button
-                          type="button"
-                          className="link-btn"
-                          onClick={handleSwitchToNewVoter}
-                        >
-                          + Switch to new voter
-                        </button>
+                  {isEmailPoll ? (
+                    viewer && (
+                      <div className="field">
+                        <div className="mode-banner mode-verified">
+                          <div className="mode-banner-top">
+                            <span className="pill pill-open">VERIFIED EMAIL</span>
+                            <strong>{viewer.email}</strong>
+                            <button
+                              type="button"
+                              className="link-btn"
+                              style={{ marginLeft: "auto" }}
+                              disabled={otpBusy}
+                              onClick={() => void handleSignOutEmail()}
+                            >
+                              Switch email
+                            </button>
+                          </div>
+                          {poll.status === "open" && (
+                            <div className="mode-banner-sub">
+                              {existingBallot
+                                ? `Editing your saved ballot${hasUnsavedEdits ? " · unsaved changes" : " · matches saved ballot"}. Submitting replaces it in place.`
+                                : `Ready to record ballot #${poll.ballots.length + 1} for ${viewer.email}.`}
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ marginTop: 10 }}>
+                          <label htmlFor="voter-display-name">Display Name (optional)</label>
+                          <input
+                            ref={nameInputRef}
+                            id="voter-display-name"
+                            className="text-input"
+                            maxLength={64}
+                            value={displayName}
+                            disabled={poll.status === "closed"}
+                            onChange={e => {
+                              setDisplayName(e.target.value);
+                              setVoteFeedback(null);
+                            }}
+                            placeholder={`Leave blank to show ${viewer.email}`}
+                          />
+                          <p className="field-hint">
+                            Optional — if you enter a display name, your email stays hidden from
+                            other voters in the ballot ledger.
+                          </p>
+                        </div>
+                      </div>
+                    )
+                  ) : (
+                    <div className="field">
+                      <div className="field-label-row">
+                        <label htmlFor="voter-name">Voter Name</label>
+                        {hasVoted && poll.status === "open" && (
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={handleSwitchToNewVoter}
+                          >
+                            + Switch to new voter
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        ref={nameInputRef}
+                        id="voter-name"
+                        className="text-input"
+                        value={voterName}
+                        disabled={poll.status === "closed"}
+                        onChange={e => {
+                          setVoterName(e.target.value);
+                          setVoteFeedback(null);
+                        }}
+                        placeholder="e.g. Alice"
+                      />
+
+                      {/* Explicit voter identity mode banner */}
+                      {poll.status === "open" && (
+                        <>
+                          {existingBallot ? (
+                            <div className="mode-banner mode-update">
+                              <div className="mode-banner-top">
+                                <span className="pill pill-sync">UPDATING EXISTING</span>
+                                <span>
+                                  Editing <strong>{existingBallot.voterId}</strong>&apos;s ballot
+                                  {hasUnsavedEdits ? " · unsaved changes" : " · matches saved ballot"}
+                                </span>
+                              </div>
+                              <div className="mode-banner-sub">
+                                Submitting replaces <strong>{existingBallot.voterId}</strong>&apos;s
+                                current ranking (total stays {poll.ballots.length}). Use a different
+                                name to add another person.
+                              </div>
+                            </div>
+                          ) : caseMismatchBallot ? (
+                            <div className="mode-banner mode-warn">
+                              <div className="mode-banner-top">
+                                <span className="pill pill-warn">CASE SENSITIVE</span>
+                                <span>
+                                  <strong>{caseMismatchBallot.voterId}</strong> already voted
+                                </span>
+                              </div>
+                              <div className="mode-banner-sub">
+                                Submitting as <code>{trimmedName}</code> will create a{" "}
+                                <strong>separate ballot</strong>.{" "}
+                                <button
+                                  type="button"
+                                  className="inline-link"
+                                  onClick={() =>
+                                    handleSelectVoterFromLedger(
+                                      caseMismatchBallot.voterId,
+                                      caseMismatchBallot.ranking,
+                                    )
+                                  }
+                                >
+                                  Update &ldquo;{caseMismatchBallot.voterId}&rdquo; instead
+                                </button>
+                              </div>
+                            </div>
+                          ) : trimmedName ? (
+                            <div className="mode-banner mode-new">
+                              <div className="mode-banner-top">
+                                <span className="pill pill-open">NEW VOTER</span>
+                                <span>
+                                  Will record ballot #{poll.ballots.length + 1} for{" "}
+                                  <strong>{trimmedName}</strong>
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="field-hint">
+                              No login needed — each unique name gets 1 ballot. Click any row in the
+                              Ballot Ledger below to edit an existing ballot.
+                            </p>
+                          )}
+                        </>
                       )}
                     </div>
-                    <input
-                      ref={nameInputRef}
-                      id="voter-name"
-                      className="text-input"
-                      value={voterName}
-                      disabled={poll.status === "closed"}
-                      onChange={e => {
-                        setVoterName(e.target.value);
-                        setVoteFeedback(null);
-                      }}
-                      placeholder="e.g. Alice"
-                    />
-
-                    {/* Explicit voter identity mode banner */}
-                    {poll.status === "open" && (
-                      <>
-                        {existingBallot ? (
-                          <div className="mode-banner mode-update">
-                            <div className="mode-banner-top">
-                              <span className="pill pill-sync">UPDATING EXISTING</span>
-                              <span>
-                                Editing <strong>{existingBallot.voterId}</strong>&apos;s ballot
-                                {hasUnsavedEdits ? " · unsaved changes" : " · matches saved ballot"}
-                              </span>
-                            </div>
-                            <div className="mode-banner-sub">
-                              Submitting replaces <strong>{existingBallot.voterId}</strong>&apos;s
-                              current ranking (total stays {poll.ballots.length}). Use a different
-                              name to add another person.
-                            </div>
-                          </div>
-                        ) : caseMismatchBallot ? (
-                          <div className="mode-banner mode-warn">
-                            <div className="mode-banner-top">
-                              <span className="pill pill-warn">CASE SENSITIVE</span>
-                              <span>
-                                <strong>{caseMismatchBallot.voterId}</strong> already voted
-                              </span>
-                            </div>
-                            <div className="mode-banner-sub">
-                              Submitting as <code>{trimmedName}</code> will create a{" "}
-                              <strong>separate ballot</strong>.{" "}
-                              <button
-                                type="button"
-                                className="inline-link"
-                                onClick={() =>
-                                  handleSelectVoterFromLedger(
-                                    caseMismatchBallot.voterId,
-                                    caseMismatchBallot.ranking,
-                                  )
-                                }
-                              >
-                                Update &ldquo;{caseMismatchBallot.voterId}&rdquo; instead
-                              </button>
-                            </div>
-                          </div>
-                        ) : trimmedName ? (
-                          <div className="mode-banner mode-new">
-                            <div className="mode-banner-top">
-                              <span className="pill pill-open">NEW VOTER</span>
-                              <span>
-                                Will record ballot #{poll.ballots.length + 1} for{" "}
-                                <strong>{trimmedName}</strong>
-                              </span>
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="field-hint">
-                            No login needed — each unique name gets 1 ballot. Click any row in the
-                            Ballot Ledger below to edit an existing ballot.
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </div>
+                  )}
 
                   <div className="field">
                     <div className="field-label-row">
@@ -937,13 +1273,23 @@ export default function App() {
                     <button
                       type="submit"
                       className="btn btn-primary"
-                      disabled={poll.status === "closed" || ranking.length === 0 || !trimmedName}
+                      disabled={
+                        poll.status === "closed" ||
+                        ranking.length === 0 ||
+                        (isEmailPoll ? !viewer : !trimmedName)
+                      }
                     >
-                      {hasVoted
-                        ? `Update ${existingBallot?.voterId}'s Ballot`
-                        : trimmedName
-                          ? `Submit Ballot as ${trimmedName}`
-                          : "Submit Ranked Ballot"}
+                      {isEmailPoll
+                        ? !viewer
+                          ? "Verify Email Above to Submit"
+                          : hasVoted
+                            ? "Update Your Ballot"
+                            : "Submit Verified Ballot"
+                        : hasVoted
+                          ? `Update ${existingBallot?.voterId}'s Ballot`
+                          : trimmedName
+                            ? `Submit Ballot as ${trimmedName}`
+                            : "Submit Ranked Ballot"}
                     </button>
                     {hasVoted && !hasUnsavedEdits && (
                       <span className="recent-meta">Saved in ledger</span>
@@ -961,7 +1307,9 @@ export default function App() {
                     )}
                   </div>
                   {poll.ballots.length > 0 && poll.status === "open" && (
-                    <span className="recent-meta">Click a voter to edit</span>
+                    <span className="recent-meta">
+                      {isEmailPoll ? "1 verified ballot per email" : "Click a voter to edit"}
+                    </span>
                   )}
                 </div>
                 {poll.ballots.length === 0 ? (
@@ -976,13 +1324,23 @@ export default function App() {
                         const view = activeRound
                           ? inspectBallotInRound(b, activeRound, prevActiveRound)
                           : null;
+                        const label = getBallotLabel(poll, b.voterId);
+                        const isOwnEmailBallot = Boolean(
+                          isEmailPoll &&
+                            viewer &&
+                            (b.voterId === viewer.opaqueId || b.voterId === viewer.email),
+                        );
                         const isEditing = existingBallot?.voterId === b.voterId;
+                        const canClickRow =
+                          poll.status === "open" && (!isEmailPoll || isOwnEmailBallot);
                         return (
                           <button
                             key={b.voterId}
                             type="button"
-                            disabled={poll.status === "closed"}
+                            disabled={!canClickRow}
                             className={`ballot-row ballot-row-btn ${isEditing ? "is-editing" : ""} ${
+                              !canClickRow && isEmailPoll ? "is-readonly-ballot" : ""
+                            } ${
                               view?.arrivedThisRound
                                 ? "is-just-moved"
                                 : view?.exhaustedThisRound
@@ -991,12 +1349,26 @@ export default function App() {
                                     ? "is-exhausted"
                                     : ""
                             }`}
-                            onClick={() => handleSelectVoterFromLedger(b.voterId, b.ranking)}
+                            onClick={() => {
+                              if (isEmailPoll) {
+                                if (isOwnEmailBallot) {
+                                  nameInputRef.current?.scrollIntoView({
+                                    behavior: "smooth",
+                                    block: "center",
+                                  });
+                                }
+                              } else {
+                                handleSelectVoterFromLedger(b.voterId, b.ranking);
+                              }
+                            }}
                           >
                             <div className="ballot-row-main">
                               <div className="ballot-voter-line">
-                                <strong>{b.voterId}</strong>
-                                {isEditing && <span className="pill pill-sync">editing</span>}
+                                <strong>{label}</strong>
+                                {isOwnEmailBallot && <span className="pill pill-open">you</span>}
+                                {isEditing && !isEmailPoll && (
+                                  <span className="pill pill-sync">editing</span>
+                                )}
                                 {view?.arrivedThisRound && view.previousChoice && (
                                   <span className="pill pill-sync">
                                     moved from {view.previousChoice}
@@ -1162,6 +1534,7 @@ export default function App() {
                         key={r.round}
                         candidates={poll.candidates}
                         ballots={poll.ballots}
+                        voterLabels={poll.voterLabels}
                         round={r}
                         prevRound={idx > 0 ? runoff.rounds[idx - 1] : undefined}
                         isInspected={roundCount > 1 && idx === activeRoundIdx}
@@ -1172,6 +1545,7 @@ export default function App() {
                     <RoundCard
                       candidates={poll.candidates}
                       ballots={poll.ballots}
+                      voterLabels={poll.voterLabels}
                       round={activeRound}
                       prevRound={prevActiveRound}
                     />
@@ -1186,7 +1560,7 @@ export default function App() {
                   {runoff.rounds.at(-1)?.exhausted ?? 0} exhausted = {poll.ballots.length})
                 </span>
                 <button type="button" className="link-btn" onClick={openHelp}>
-                  Dafny 47 VCs · Quint + TLC →
+                  Dafny 53 VCs · Quint + TLC →
                 </button>
               </div>
             </div>

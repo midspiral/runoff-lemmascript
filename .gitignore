@@ -4,3 +4,6 @@ dist/
 .tooling/
 .wrangler/
 _apalache-out/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
