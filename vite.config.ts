@@ -4,6 +4,6 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 
 export default defineConfig({
   plugins: [react(), cloudflare({ viteEnvironment: { name: "worker" } })],
-  server: { port: 5174 },
+  server: { port: 5174, allowedHosts: ["runoff.lemmascript.dev"] },
   build: { sourcemap: true },
 });
