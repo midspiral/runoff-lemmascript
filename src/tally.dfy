@@ -479,9 +479,11 @@ method replaceBallotAt(ballots: seq<Ballot>, idx: int, updated: Ballot) returns 
 
 method upsertBallot(ballots: seq<Ballot>, voterId: string, ranking: seq<string>) returns (res: seq<Ballot>)
   requires (voterId != "")
+  requires forall i: int :: ((0 <= i) ==> (i < |ballots|) ==> forall j: int :: ((i < j) ==> (j < |ballots|) ==> (ballots[i].voterId != ballots[j].voterId)))
   ensures ((findVoter(ballots, voterId) >= 0) ==> (|res| == |ballots|))
   ensures ((findVoter(ballots, voterId) == -1) ==> (|res| == (|ballots| + 1)))
   ensures exists i: int :: ((((0 <= i) && (i < |res|)) && (res[i].voterId == voterId)) && (res[i].ranking == ranking))
+  ensures forall i: int :: ((0 <= i) ==> (i < |res|) ==> forall j: int :: ((i < j) ==> (j < |res|) ==> (res[i].voterId != res[j].voterId)))
 {
   findVoter_ensures(ballots, voterId);
   var i_t0 := findVoter(ballots, voterId);

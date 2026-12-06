@@ -210,9 +210,11 @@ export function replaceBallotAt(ballots: Ballot[], idx: number, updated: Ballot)
 
 export function upsertBallot(ballots: Ballot[], voterId: string, ranking: string[]): Ballot[] {
   //@ requires voterId !== ""
+  //@ requires forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))
   //@ ensures findVoter(ballots, voterId) >= 0 ==> \result.length === ballots.length
   //@ ensures findVoter(ballots, voterId) === -1 ==> \result.length === ballots.length + 1
   //@ ensures exists(i, 0 <= i && i < \result.length && \result[i].voterId === voterId && \result[i].ranking === ranking)
+  //@ ensures forall(i, 0 <= i && i < \result.length ==> forall(j, i < j && j < \result.length ==> \result[i].voterId !== \result[j].voterId))
   const idx = findVoter(ballots, voterId);
   const entry: Ballot = { voterId, ranking };
   if (idx >= 0) {

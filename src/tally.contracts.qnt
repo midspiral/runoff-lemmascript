@@ -175,12 +175,13 @@ module tally_contracts {
     (ballots.indices().forall(j => ((((j != idx))) implies ((res[j] == ballots[j])))))
 
   pure def upsertBallot_requires(ballots: List[Ballot], voterId: str, ranking: List[str]): bool =
-    ((voterId != ""))
+    ((voterId != "")) and (ballots.indices().forall(i => (i + 1).to((ballots.length() - 1)).forall(j => (ballots[i].voterId != ballots[j].voterId))))
 
   pure def upsertBallot_ensures(ballots: List[Ballot], voterId: str, ranking: List[str], res: List[Ballot]): bool =
     (((findVoter(ballots, voterId) >= 0) implies (res.length() == ballots.length()))) and
     (((findVoter(ballots, voterId) == (-1)) implies (res.length() == (ballots.length() + 1)))) and
-    (res.indices().exists(i => ((res[i].voterId == voterId)) and ((res[i].ranking == ranking))))
+    (res.indices().exists(i => ((res[i].voterId == voterId)) and ((res[i].ranking == ranking)))) and
+    (res.indices().forall(i => (i + 1).to((res.length() - 1)).forall(j => (res[i].voterId != res[j].voterId))))
 
   pure def findMajorityFrom_requires(candidates: List[str], ballots: List[Ballot], eliminated: Set[str], activeVotes: int, idx: int): bool =
     ((0 <= idx)) and ((idx <= candidates.length()))
