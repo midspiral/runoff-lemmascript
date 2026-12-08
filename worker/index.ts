@@ -6,7 +6,7 @@ import {
   type AuthMode,
   type PollData,
 } from "../src/engine";
-import { resolveVoterId } from "../src/tally";
+import { PreconditionError, can, resolveVoterId } from "../src/tally.guarded";
 import {
   authenticateEmailOtp,
   configurationIssue,
@@ -295,7 +295,7 @@ export class RunoffPoll extends DurableObject<Env> {
               candidates.push(clean);
             }
           }
-          if (!question || candidates.length < 2) {
+          if (!question || candidates.length < 2 || !can.ballotConservation(candidates, [], new Set())) {
             return json({ error: "Provide a question and at least 2 distinct choices." }, 400);
           }
           const creatorToken = String(body.creatorToken || "");
@@ -393,6 +393,9 @@ export class RunoffPoll extends DurableObject<Env> {
         return json({ error: "Unknown poll action." }, 404);
       });
     } catch (error) {
+      if (error instanceof PreconditionError) {
+        return json({ error: `Verified boundary guard tripped (${error.clauseId}).` }, 500);
+      }
       return json({ error: error instanceof Error ? error.message : "Invalid request." }, 400);
     }
   }

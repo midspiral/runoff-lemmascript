@@ -43,4 +43,4 @@ jobs:
           LEMMASCRIPT_ROOT: ${{ github.workspace }}/.tooling/LemmaScript
           LEMMASCRIPT_QUINT_ROOT: ${{ github.workspace }}/.tooling/lemmascript-quint
       - name: Check generated files are current
-        run: git diff --exit-code -- src/tally.dfy.gen src/tally.dfy src/tally.contracts.qnt
+        run: git diff --exit-code -- src/tally.dfy.gen src/tally.dfy src/tally.guarded.ts src/tally.contracts.qnt

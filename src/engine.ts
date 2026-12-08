@@ -13,10 +13,12 @@ import {
   resolveVoterId,
   tallyRound,
   upsertBallot,
-  type AuthMode,
-  type Ballot,
-  type PollStatus,
-  type RoundOutcome,
+} from "./tally.guarded.js";
+import type {
+  AuthMode,
+  Ballot,
+  PollStatus,
+  RoundOutcome,
 } from "./tally.js";
 
 export type { AuthMode };

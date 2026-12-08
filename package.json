@@ -10,13 +10,14 @@
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc --noEmit",
     "verify:core": "node scripts/verify.mjs dafny",
+    "guard": "node scripts/verify.mjs guard",
     "quint:gen": "node scripts/verify.mjs quint",
     "quint:check": "node scripts/quint-check.mjs",
     "quint:verify": "node scripts/verify.mjs quint-verify",
     "test": "npm run build && tsx --test test/*.test.ts",
     "test:mbt": "tsx test/mbt.ts",
     "test:mutate": "node scripts/mutate.mjs",
-    "verify:all": "npm test && npm run verify:core && npm run quint:check && npm run test:mbt && npm run test:mutate"
+    "verify:all": "npm run guard && npm test && npm run verify:core && npm run quint:check && npm run test:mbt && npm run test:mutate"
   },
   "dependencies": {
     "react": "19.3.1",

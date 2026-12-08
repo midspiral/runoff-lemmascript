@@ -27,7 +27,9 @@ For production email-verified polls, configure `AUTH_SECRET`, `STYTCH_PROJECT_ID
    - `resolveVoterId`, `canAcceptBallot` (status, immutable `AuthMode = "open" | "email"`, verified-email / anti-impersonation, and valid-ranking admission guard), and `isMajority`.
    - `redactBallots` & `redactionPreservesCounts`: proves wire-level email redaction for voters with optional display names never leaks their raw email, preserves distinctness, and leaves `countVotesFor` / `countExhausted` identical for all $N \ge 0$.
    - `findVoter` / `upsertBallot` (one-voter-one-ballot), `findMajorityWinner`, `findLowestActive` (minimum-vote elimination with leftmost tie-break), `allActiveEqual`, and `tallyRound` returning a 4-variant discriminated-union `RoundOutcome` ADT.
-2. **Generated Quint Contracts ([src/tally.contracts.qnt](src/tally.contracts.qnt) via `lemmascript-quint`):**
+2. **Runtime Boundary Precondition Guards ([src/tally.guarded.ts](src/tally.guarded.ts) via `lsc guard`):**
+   - Compiles the quantified Dafny `//@ requires` from `src/tally.ts` into fail-closed runtime wrappers imported by [src/engine.ts](src/engine.ts), [src/runoffExplain.ts](src/runoffExplain.ts), and [worker/index.ts](worker/index.ts): enforces candidate non-emptiness/distinctness & ballot validity (`ballotConservation`), one-voter-one-ballot distinctness (`upsertBallot`), and wire-level email/opaque-ID disjointness (`redactBallots`) fail-closed at the Worker/UI boundary.
+3. **Generated Quint Contracts ([src/tally.contracts.qnt](src/tally.contracts.qnt) via `lemmascript-quint`):**
    - Exercises `AuthMode`/`PollStatus` unions, `Set[str]`, `RoundOutcome` 4-variant ADT, `firstActiveChoice` first-match fold, `count*`/`sum*` structural folds, redaction contracts, and bounded nondeterministic `*_valid` oracles.
 3. **Multi-Voter & Email OTP Protocols ([specs/runoff.qnt](specs/runoff.qnt) + [specs/runoff_auth.qnt](specs/runoff_auth.qnt) → Quint + TLC Exhaustive):**
    - `runoff`: 4/4 `quint test` scenarios + 1,000-trace simulation with 7 non-vacuity witnesses (`revoteWitness`, `lateRejectedWitness`, `multiRoundWinnerWitness`, `reopenWitness`, `verifiedVoteWitness`, `unverifiedRejectedWitness`, `impersonationRejectedWitness`), plus exhaustive TLC verification (`runoff_exhaustive`: 114,290 states / 3,555 distinct).
@@ -41,6 +43,7 @@ For production email-verified polls, configure `AUTH_SECRET`, `STYTCH_PROJECT_ID
 ```sh
 npm test              # Build + unit/Stytch/explain tests + real Miniflare Worker/DO integration tests
 npm run verify:core   # Dafny verification of src/tally.ts (53 VCs)
+npm run guard         # Regenerate src/tally.guarded.ts fail-closed runtime boundary guards
 npm run quint:check   # lemmascript-quint check + quint test + 1,000-trace simulation + witnesses (both specs)
 npm run quint:verify  # Exhaustive TLC model checking on runoff_exhaustive + runoff_auth_exhaustive
 npm run test:mbt      # 60 traces / 1,560 steps via lemmascript-quint/connect

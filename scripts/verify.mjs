@@ -18,6 +18,10 @@ if (backend === "quint") {
     [resolveLsqCli(), "verify", "specs/runoff_auth.qnt", "--main=runoff_auth_exhaustive", "--invariant=AuthProtocolSafety", "--verifier=tlc"],
     { stdio: "inherit" },
   );
+} else if (backend === "guard") {
+  execFileSync(process.execPath, [resolveLscCli(), "guard", "src/tally.ts"], {
+    stdio: "inherit",
+  });
 } else {
   execFileSync(process.execPath, [resolveLscCli(), "check", "--backend=" + backend, "src/tally.ts"], {
     stdio: "inherit",

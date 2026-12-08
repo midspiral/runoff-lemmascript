@@ -1,4 +1,5 @@
-import { firstActiveChoice, type Ballot } from "./tally.js";
+import { firstActiveChoice } from "./tally.guarded.js";
+import type { Ballot } from "./tally.js";
 import type { RunoffRoundSnapshot } from "./engine.js";
 
 export interface VoteTransferGroup {
