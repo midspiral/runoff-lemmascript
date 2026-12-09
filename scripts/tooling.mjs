@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-export function tryResolveLsRoot() {
+export function resolveLsRoot() {
   const candidates = [
     process.env.LEMMASCRIPT_ROOT,
     process.env.LEMMASCRIPT,
@@ -12,12 +12,6 @@ export function tryResolveLsRoot() {
     const root = resolve(dir);
     if (existsSync(resolve(root, "tools/dist/lsc.js"))) return root;
   }
-  return null;
-}
-
-export function resolveLsRoot() {
-  const root = tryResolveLsRoot();
-  if (root) return root;
   throw new Error("Build LemmaScript first (or set LEMMASCRIPT_ROOT).");
 }
 
@@ -36,17 +30,4 @@ export function resolveLsqCli() {
     if (existsSync(cli)) return cli;
   }
   throw new Error("Build lemmascript-quint first (or set LEMMASCRIPT_QUINT_ROOT).");
-}
-
-export function resolveLsgCli() {
-  const candidates = [
-    process.env.LEMMASCRIPT_GUARD_ROOT,
-    ".tooling/lemmascript-guard",
-    "../lemmascript-guard",
-  ].filter(Boolean);
-  for (const dir of candidates) {
-    const cli = resolve(dir, "dist/guard.js");
-    if (existsSync(cli)) return cli;
-  }
-  throw new Error("Build lemmascript-guard first (or set LEMMASCRIPT_GUARD_ROOT).");
 }

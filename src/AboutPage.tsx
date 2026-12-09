@@ -59,11 +59,6 @@ const ARTIFACT_LINKS = [
   { label: "DESIGN.md", path: "DESIGN.md", note: "Four-layer verification architecture & trust boundary" },
   { label: "src/tally.ts", path: "src/tally.ts", note: "Verified IRV tally & redaction core (53 Dafny VCs)" },
   {
-    label: "src/tally.guarded.ts",
-    path: "src/tally.guarded.ts",
-    note: "Generated lsc guard runtime precondition wrappers",
-  },
-  {
     label: "src/tally.contracts.qnt",
     path: "src/tally.contracts.qnt",
     note: "Generated Quint contracts from tally.ts",
