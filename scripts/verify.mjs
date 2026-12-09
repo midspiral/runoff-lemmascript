@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { resolveLsRoot, resolveLscCli, resolveLsqCli } from "./tooling.mjs";
+import { resolveLsRoot, resolveLscCli, resolveLsgCli, resolveLsqCli, tryResolveLsRoot } from "./tooling.mjs";
 
 const backend = process.argv[2] || "dafny";
 if (backend === "quint") {
@@ -19,8 +19,10 @@ if (backend === "quint") {
     { stdio: "inherit" },
   );
 } else if (backend === "guard") {
-  execFileSync(process.execPath, [resolveLscCli(), "guard", "src/tally.ts"], {
+  const lsRoot = tryResolveLsRoot();
+  execFileSync(process.execPath, [resolveLsgCli(), "src/tally.ts"], {
     stdio: "inherit",
+    env: lsRoot ? { ...process.env, LEMMASCRIPT: lsRoot } : process.env,
   });
 } else {
   execFileSync(process.execPath, [resolveLscCli(), "check", "--backend=" + backend, "src/tally.ts"], {

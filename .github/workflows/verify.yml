@@ -37,10 +37,18 @@ jobs:
           path: .tooling/lemmascript-quint
       - run: npm ci && npm run build
         working-directory: .tooling/lemmascript-quint
+      - uses: actions/checkout@v6
+        with:
+          repository: midspiral/lemmascript-guard
+          ref: dev
+          path: .tooling/lemmascript-guard
+      - run: npm ci && npm run build
+        working-directory: .tooling/lemmascript-guard
       - run: npm install --global @informalsystems/quint@0.32.0
       - run: npm run verify:all
         env:
           LEMMASCRIPT_ROOT: ${{ github.workspace }}/.tooling/LemmaScript
           LEMMASCRIPT_QUINT_ROOT: ${{ github.workspace }}/.tooling/lemmascript-quint
+          LEMMASCRIPT_GUARD_ROOT: ${{ github.workspace }}/.tooling/lemmascript-guard
       - name: Check generated files are current
         run: git diff --exit-code -- src/tally.dfy.gen src/tally.dfy src/tally.guarded.ts src/tally.contracts.qnt

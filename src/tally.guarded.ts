@@ -20,250 +20,174 @@ export class PreconditionError extends Error {
   }
 }
 
-type __Check = { id: string; clause: string; ok: boolean; detail: () => unknown };
-const __C = (id: string, clause: string, ok: boolean, detail: () => unknown): __Check => ({ id, clause, ok, detail });
-function __enforce<R>(fn: string, args: unknown[], checks: __Check[], call: () => R): R {
-  for (const c of checks) if (!c.ok) throw new PreconditionError(fn, c.clause, c.id, args, c.detail());
-  return call();
-}
-const __holds = (checks: __Check[]): boolean => checks.every((c) => c.ok);
+type __Fail = { id: string; clause: string; detail: unknown };
+const __distinct = (lo: number, hi: number, f: (i: number) => unknown): number | undefined => { if (lo + 1 >= hi) return undefined; const s = new Set<unknown>(); let n = 0; for (let i = lo; i < hi; i++) { const v = f(i); if (v === v) { s.add(v); n++; } } if (s.size === n) return undefined; const seen = new Map<unknown, number>(); let min: number | undefined; for (let i = lo; i < hi; i++) { const v = f(i); if (v === v) { const prev = seen.get(v); if (prev !== undefined) { if (min === undefined || prev < min) { min = prev; if (min === lo) return min; } } else seen.set(v, i); } } return min; };
+const __disjoint = (lo1: number, hi1: number, f: (i: number) => unknown, lo2: number, hi2: number, g: (j: number) => unknown): number | undefined => { if (lo1 >= hi1 || lo2 >= hi2) return undefined; const s = new Set<unknown>(); for (let j = lo2; j < hi2; j++) { const v = g(j); if (v === v) s.add(v); } if (s.size === 0) return undefined; for (let i = lo1; i < hi1; i++) { const v = f(i); if (v === v && s.has(v)) return i; } return undefined; };
 
 type __P_firstActiveChoice = Parameters<typeof __core.firstActiveChoice>;
-function checks_firstActiveChoice(_ranking: __P_firstActiveChoice[0], _eliminated: __P_firstActiveChoice[1]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function firstActiveChoice(...args: __P_firstActiveChoice): ReturnType<typeof __core.firstActiveChoice> {
-  return __enforce("firstActiveChoice", args, checks_firstActiveChoice(...args), () => __core.firstActiveChoice(...args));
+  return __core.firstActiveChoice(...args);
 }
 type __P_countVotesFor = Parameters<typeof __core.countVotesFor>;
-function checks_countVotesFor(_ballots: __P_countVotesFor[0], _eliminated: __P_countVotesFor[1], _candidate: __P_countVotesFor[2]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function countVotesFor(...args: __P_countVotesFor): ReturnType<typeof __core.countVotesFor> {
-  return __enforce("countVotesFor", args, checks_countVotesFor(...args), () => __core.countVotesFor(...args));
+  return __core.countVotesFor(...args);
 }
 type __P_countExhausted = Parameters<typeof __core.countExhausted>;
-function checks_countExhausted(_ballots: __P_countExhausted[0], _eliminated: __P_countExhausted[1]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function countExhausted(...args: __P_countExhausted): ReturnType<typeof __core.countExhausted> {
-  return __enforce("countExhausted", args, checks_countExhausted(...args), () => __core.countExhausted(...args));
+  return __core.countExhausted(...args);
 }
 type __P_sumActiveVotes = Parameters<typeof __core.sumActiveVotes>;
-function checks_sumActiveVotes(_candidates: __P_sumActiveVotes[0], _ballots: __P_sumActiveVotes[1], _eliminated: __P_sumActiveVotes[2]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function sumActiveVotes(...args: __P_sumActiveVotes): ReturnType<typeof __core.sumActiveVotes> {
-  return __enforce("sumActiveVotes", args, checks_sumActiveVotes(...args), () => __core.sumActiveVotes(...args));
+  return __core.sumActiveVotes(...args);
 }
 type __P_ballotConservation = Parameters<typeof __core.ballotConservation>;
-function checks_ballotConservation(candidates: __P_ballotConservation[0], ballots: __P_ballotConservation[1], _eliminated: __P_ballotConservation[2]): __Check[] {
-  const __cs: __Check[] = [];
+function check_ballotConservation(candidates: __P_ballotConservation[0], ballots: __P_ballotConservation[1], _eliminated: __P_ballotConservation[2]): __Fail | undefined {
   const __w0 = ((): number | undefined => { for (let i = 0; i < candidates.length; i++) { if (!((!(((0 <= i) && (i < candidates.length))) || ((candidates[i] !== ""))))) return i; } return undefined; })();
-  const __ok0 = (__w0 === undefined);
-  __cs.push(__C("ballotConservation#0", "forall(i, 0 <= i && i < candidates.length ==> candidates[i] !== \"\")", __ok0, () => ({ "i": __w0 })));
-  if (!__ok0) return __cs;
-  const __w1 = ((): number | undefined => { for (let i = 0; i < candidates.length; i++) { if (!((!(((0 <= i) && (i < candidates.length))) || ((() => { for (let j = (i) + 1; j < candidates.length; j++) { if (!((!(((i < j) && (j < candidates.length))) || ((candidates[i] !== candidates[j]))))) return false; } return true; })())))) return i; } return undefined; })();
-  const __ok1 = (__w1 === undefined);
-  __cs.push(__C("ballotConservation#1", "forall(i, 0 <= i && i < candidates.length ==> forall(j, i < j && j < candidates.length ==> candidates[i] !== candidates[j]))", __ok1, () => ({ "i": __w1 })));
-  if (!__ok1) return __cs;
+  if (__w0 !== undefined) return { id: "ballotConservation#0", clause: "forall(i, 0 <= i && i < candidates.length ==> candidates[i] !== \"\")", detail: { "i": __w0 } };
+  const __w1 = __distinct(0, candidates.length, (i) => candidates[i]);
+  if (__w1 !== undefined) return { id: "ballotConservation#1", clause: "forall(i, 0 <= i && i < candidates.length ==> forall(j, i < j && j < candidates.length ==> candidates[i] !== candidates[j]))", detail: { "i": __w1 } };
   const __w2 = ((): number | undefined => { for (let b = 0; b < ballots.length; b++) { if (!((!(((0 <= b) && (b < ballots.length))) || ((() => { for (let k = 0; k < ballots[b].ranking.length; k++) { if (!((!(((0 <= k) && (k < ballots[b].ranking.length))) || (candidates.includes(ballots[b].ranking[k]))))) return false; } return true; })())))) return b; } return undefined; })();
-  const __ok2 = (__w2 === undefined);
-  __cs.push(__C("ballotConservation#2", "forall(b, 0 <= b && b < ballots.length ==> forall(k, 0 <= k && k < ballots[b].ranking.length ==> candidates.includes(ballots[b].ranking[k])))", __ok2, () => ({ "b": __w2 })));
-  if (!__ok2) return __cs;
-  return __cs;
+  if (__w2 !== undefined) return { id: "ballotConservation#2", clause: "forall(b, 0 <= b && b < ballots.length ==> forall(k, 0 <= k && k < ballots[b].ranking.length ==> candidates.includes(ballots[b].ranking[k])))", detail: { "b": __w2 } };
+  return undefined;
 }
 export function ballotConservation(...args: __P_ballotConservation): ReturnType<typeof __core.ballotConservation> {
-  return __enforce("ballotConservation", args, checks_ballotConservation(...args), () => __core.ballotConservation(...args));
+  const __f = check_ballotConservation(...args);
+  if (__f) throw new PreconditionError("ballotConservation", __f.clause, __f.id, args, __f.detail);
+  return __core.ballotConservation(...args);
 }
 type __P_isMajority = Parameters<typeof __core.isMajority>;
-function checks_isMajority(_votes: __P_isMajority[0], _activeVotes: __P_isMajority[1]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function isMajority(...args: __P_isMajority): ReturnType<typeof __core.isMajority> {
-  return __enforce("isMajority", args, checks_isMajority(...args), () => __core.isMajority(...args));
+  return __core.isMajority(...args);
 }
 type __P_resolveVoterId = Parameters<typeof __core.resolveVoterId>;
-function checks_resolveVoterId(_authMode: __P_resolveVoterId[0], _claimedVoterId: __P_resolveVoterId[1], _verifiedEmail: __P_resolveVoterId[2]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function resolveVoterId(...args: __P_resolveVoterId): ReturnType<typeof __core.resolveVoterId> {
-  return __enforce("resolveVoterId", args, checks_resolveVoterId(...args), () => __core.resolveVoterId(...args));
+  return __core.resolveVoterId(...args);
 }
 type __P_canAcceptBallot = Parameters<typeof __core.canAcceptBallot>;
-function checks_canAcceptBallot(_status: __P_canAcceptBallot[0], _authMode: __P_canAcceptBallot[1], _voterId: __P_canAcceptBallot[2], _verifiedEmail: __P_canAcceptBallot[3], _ranking: __P_canAcceptBallot[4], _validCandidates: __P_canAcceptBallot[5]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function canAcceptBallot(...args: __P_canAcceptBallot): ReturnType<typeof __core.canAcceptBallot> {
-  return __enforce("canAcceptBallot", args, checks_canAcceptBallot(...args), () => __core.canAcceptBallot(...args));
+  return __core.canAcceptBallot(...args);
 }
 type __P_redactBallots = Parameters<typeof __core.redactBallots>;
-function checks_redactBallots(_authMode: __P_redactBallots[0], ballots: __P_redactBallots[1], opaqueIds: __P_redactBallots[2], hasDisplayName: __P_redactBallots[3]): __Check[] {
-  const __cs: __Check[] = [];
-  const __ok0 = ((opaqueIds.length === ballots.length));
-  __cs.push(__C("redactBallots#0", "opaqueIds.length === ballots.length", __ok0, () => ({ "opaqueIds.length": opaqueIds.length, "ballots.length": ballots.length })));
-  if (!__ok0) return __cs;
-  const __ok1 = ((hasDisplayName.length === ballots.length));
-  __cs.push(__C("redactBallots#1", "hasDisplayName.length === ballots.length", __ok1, () => ({ "hasDisplayName.length": hasDisplayName.length, "ballots.length": ballots.length })));
-  if (!__ok1) return __cs;
-  const __w2 = ((): number | undefined => { for (let i = 0; i < ballots.length; i++) { if (!((!(((0 <= i) && (i < ballots.length))) || ((() => { for (let j = (i) + 1; j < ballots.length; j++) { const __e0 = ballots[j]; if (!((!(((i < j) && (j < ballots.length))) || ((ballots[i].voterId !== __e0.voterId))))) return false; } return true; })())))) return i; } return undefined; })();
-  const __ok2 = (__w2 === undefined);
-  __cs.push(__C("redactBallots#2", "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))", __ok2, () => ({ "i": __w2 })));
-  if (!__ok2) return __cs;
-  const __w3 = ((): number | undefined => { for (let i = 0; i < ballots.length; i++) { if (!((!(((0 <= i) && (i < ballots.length))) || ((() => { for (let j = (i) + 1; j < ballots.length; j++) { if (!((!(((i < j) && (j < ballots.length))) || ((opaqueIds[i] !== opaqueIds[j]))))) return false; } return true; })())))) return i; } return undefined; })();
-  const __ok3 = (__w3 === undefined);
-  __cs.push(__C("redactBallots#3", "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> opaqueIds[i] !== opaqueIds[j]))", __ok3, () => ({ "i": __w3 })));
-  if (!__ok3) return __cs;
-  const __w4 = ((): number | undefined => { for (let i = 0; i < ballots.length; i++) { if (!((!(((0 <= i) && (i < ballots.length))) || ((() => { for (let j = 0; j < ballots.length; j++) { const __e0 = ballots[j]; if (!((!(((0 <= j) && (j < ballots.length))) || ((opaqueIds[i] !== __e0.voterId))))) return false; } return true; })())))) return i; } return undefined; })();
-  const __ok4 = (__w4 === undefined);
-  __cs.push(__C("redactBallots#4", "forall(i, 0 <= i && i < ballots.length ==> forall(j, 0 <= j && j < ballots.length ==> opaqueIds[i] !== ballots[j].voterId))", __ok4, () => ({ "i": __w4 })));
-  if (!__ok4) return __cs;
-  return __cs;
+function check_redactBallots(_authMode: __P_redactBallots[0], ballots: __P_redactBallots[1], opaqueIds: __P_redactBallots[2], hasDisplayName: __P_redactBallots[3]): __Fail | undefined {
+  if (!((opaqueIds.length === ballots.length))) return { id: "redactBallots#0", clause: "opaqueIds.length === ballots.length", detail: { "opaqueIds.length": opaqueIds.length, "ballots.length": ballots.length } };
+  if (!((hasDisplayName.length === ballots.length))) return { id: "redactBallots#1", clause: "hasDisplayName.length === ballots.length", detail: { "hasDisplayName.length": hasDisplayName.length, "ballots.length": ballots.length } };
+  const __w2 = __distinct(0, ballots.length, (i) => ballots[i].voterId);
+  if (__w2 !== undefined) return { id: "redactBallots#2", clause: "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))", detail: { "i": __w2 } };
+  const __w3 = __distinct(0, ballots.length, (i) => opaqueIds[i]);
+  if (__w3 !== undefined) return { id: "redactBallots#3", clause: "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> opaqueIds[i] !== opaqueIds[j]))", detail: { "i": __w3 } };
+  const __w4 = __disjoint(0, ballots.length, (i) => opaqueIds[i], 0, ballots.length, (j) => ballots[j].voterId);
+  if (__w4 !== undefined) return { id: "redactBallots#4", clause: "forall(i, 0 <= i && i < ballots.length ==> forall(j, 0 <= j && j < ballots.length ==> opaqueIds[i] !== ballots[j].voterId))", detail: { "i": __w4 } };
+  return undefined;
 }
 export function redactBallots(...args: __P_redactBallots): ReturnType<typeof __core.redactBallots> {
-  return __enforce("redactBallots", args, checks_redactBallots(...args), () => __core.redactBallots(...args));
+  const __f = check_redactBallots(...args);
+  if (__f) throw new PreconditionError("redactBallots", __f.clause, __f.id, args, __f.detail);
+  return __core.redactBallots(...args);
 }
 type __P_redactionPreservesCounts = Parameters<typeof __core.redactionPreservesCounts>;
-function checks_redactionPreservesCounts(ballots: __P_redactionPreservesCounts[0], redacted: __P_redactionPreservesCounts[1], _eliminated: __P_redactionPreservesCounts[2], _candidate: __P_redactionPreservesCounts[3]): __Check[] {
-  const __cs: __Check[] = [];
-  const __ok0 = ((redacted.length === ballots.length));
-  __cs.push(__C("redactionPreservesCounts#0", "redacted.length === ballots.length", __ok0, () => ({ "redacted.length": redacted.length, "ballots.length": ballots.length })));
-  if (!__ok0) return __cs;
+function check_redactionPreservesCounts(ballots: __P_redactionPreservesCounts[0], redacted: __P_redactionPreservesCounts[1], _eliminated: __P_redactionPreservesCounts[2], _candidate: __P_redactionPreservesCounts[3]): __Fail | undefined {
+  if (!((redacted.length === ballots.length))) return { id: "redactionPreservesCounts#0", clause: "redacted.length === ballots.length", detail: { "redacted.length": redacted.length, "ballots.length": ballots.length } };
   const __w1 = ((): number | undefined => { for (let i = 0; i < ballots.length; i++) { const __e0 = redacted[i]; const __e1 = ballots[i]; if (!((!(((0 <= i) && (i < ballots.length))) || ((__e0.ranking === __e1.ranking))))) return i; } return undefined; })();
-  const __ok1 = (__w1 === undefined);
-  __cs.push(__C("redactionPreservesCounts#1", "forall(i, 0 <= i && i < ballots.length ==> redacted[i].ranking === ballots[i].ranking)", __ok1, () => ({ "i": __w1 })));
-  if (!__ok1) return __cs;
-  return __cs;
+  if (__w1 !== undefined) return { id: "redactionPreservesCounts#1", clause: "forall(i, 0 <= i && i < ballots.length ==> redacted[i].ranking === ballots[i].ranking)", detail: { "i": __w1 } };
+  return undefined;
 }
 export function redactionPreservesCounts(...args: __P_redactionPreservesCounts): ReturnType<typeof __core.redactionPreservesCounts> {
-  return __enforce("redactionPreservesCounts", args, checks_redactionPreservesCounts(...args), () => __core.redactionPreservesCounts(...args));
+  const __f = check_redactionPreservesCounts(...args);
+  if (__f) throw new PreconditionError("redactionPreservesCounts", __f.clause, __f.id, args, __f.detail);
+  return __core.redactionPreservesCounts(...args);
 }
 type __P_findVoterFrom = Parameters<typeof __core.findVoterFrom>;
-function checks_findVoterFrom(ballots: __P_findVoterFrom[0], _voterId: __P_findVoterFrom[1], idx: __P_findVoterFrom[2]): __Check[] {
-  const __cs: __Check[] = [];
-  const __ok0 = (((0 <= idx) && (idx <= ballots.length)));
-  __cs.push(__C("findVoterFrom#0", "0 <= idx && idx <= ballots.length", __ok0, () => ({ "idx": idx, "ballots.length": ballots.length })));
-  if (!__ok0) return __cs;
-  return __cs;
+function check_findVoterFrom(ballots: __P_findVoterFrom[0], _voterId: __P_findVoterFrom[1], idx: __P_findVoterFrom[2]): __Fail | undefined {
+  if (!(((0 <= idx) && (idx <= ballots.length)))) return { id: "findVoterFrom#0", clause: "0 <= idx && idx <= ballots.length", detail: { "idx": idx, "ballots.length": ballots.length } };
+  return undefined;
 }
 export function findVoterFrom(...args: __P_findVoterFrom): ReturnType<typeof __core.findVoterFrom> {
-  return __enforce("findVoterFrom", args, checks_findVoterFrom(...args), () => __core.findVoterFrom(...args));
+  const __f = check_findVoterFrom(...args);
+  if (__f) throw new PreconditionError("findVoterFrom", __f.clause, __f.id, args, __f.detail);
+  return __core.findVoterFrom(...args);
 }
 type __P_findVoter = Parameters<typeof __core.findVoter>;
-function checks_findVoter(_ballots: __P_findVoter[0], _voterId: __P_findVoter[1]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function findVoter(...args: __P_findVoter): ReturnType<typeof __core.findVoter> {
-  return __enforce("findVoter", args, checks_findVoter(...args), () => __core.findVoter(...args));
+  return __core.findVoter(...args);
 }
 type __P_replaceBallotAt = Parameters<typeof __core.replaceBallotAt>;
-function checks_replaceBallotAt(ballots: __P_replaceBallotAt[0], idx: __P_replaceBallotAt[1], _updated: __P_replaceBallotAt[2]): __Check[] {
-  const __cs: __Check[] = [];
-  const __ok0 = (((0 <= idx) && (idx < ballots.length)));
-  __cs.push(__C("replaceBallotAt#0", "0 <= idx && idx < ballots.length", __ok0, () => ({ "idx": idx, "ballots.length": ballots.length })));
-  if (!__ok0) return __cs;
-  return __cs;
+function check_replaceBallotAt(ballots: __P_replaceBallotAt[0], idx: __P_replaceBallotAt[1], _updated: __P_replaceBallotAt[2]): __Fail | undefined {
+  if (!(((0 <= idx) && (idx < ballots.length)))) return { id: "replaceBallotAt#0", clause: "0 <= idx && idx < ballots.length", detail: { "idx": idx, "ballots.length": ballots.length } };
+  return undefined;
 }
 export function replaceBallotAt(...args: __P_replaceBallotAt): ReturnType<typeof __core.replaceBallotAt> {
-  return __enforce("replaceBallotAt", args, checks_replaceBallotAt(...args), () => __core.replaceBallotAt(...args));
+  const __f = check_replaceBallotAt(...args);
+  if (__f) throw new PreconditionError("replaceBallotAt", __f.clause, __f.id, args, __f.detail);
+  return __core.replaceBallotAt(...args);
 }
 type __P_upsertBallot = Parameters<typeof __core.upsertBallot>;
-function checks_upsertBallot(ballots: __P_upsertBallot[0], voterId: __P_upsertBallot[1], _ranking: __P_upsertBallot[2]): __Check[] {
-  const __cs: __Check[] = [];
-  const __ok0 = ((voterId !== ""));
-  __cs.push(__C("upsertBallot#0", "voterId !== \"\"", __ok0, () => ({ "voterId": voterId })));
-  if (!__ok0) return __cs;
-  const __w1 = ((): number | undefined => { for (let i = 0; i < ballots.length; i++) { if (!((!(((0 <= i) && (i < ballots.length))) || ((() => { for (let j = (i) + 1; j < ballots.length; j++) { const __e0 = ballots[j]; if (!((!(((i < j) && (j < ballots.length))) || ((ballots[i].voterId !== __e0.voterId))))) return false; } return true; })())))) return i; } return undefined; })();
-  const __ok1 = (__w1 === undefined);
-  __cs.push(__C("upsertBallot#1", "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))", __ok1, () => ({ "i": __w1 })));
-  if (!__ok1) return __cs;
-  return __cs;
+function check_upsertBallot(ballots: __P_upsertBallot[0], voterId: __P_upsertBallot[1], _ranking: __P_upsertBallot[2]): __Fail | undefined {
+  if (!((voterId !== ""))) return { id: "upsertBallot#0", clause: "voterId !== \"\"", detail: { "voterId": voterId } };
+  const __w1 = __distinct(0, ballots.length, (i) => ballots[i].voterId);
+  if (__w1 !== undefined) return { id: "upsertBallot#1", clause: "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))", detail: { "i": __w1 } };
+  return undefined;
 }
 export function upsertBallot(...args: __P_upsertBallot): ReturnType<typeof __core.upsertBallot> {
-  return __enforce("upsertBallot", args, checks_upsertBallot(...args), () => __core.upsertBallot(...args));
+  const __f = check_upsertBallot(...args);
+  if (__f) throw new PreconditionError("upsertBallot", __f.clause, __f.id, args, __f.detail);
+  return __core.upsertBallot(...args);
 }
 type __P_findMajorityFrom = Parameters<typeof __core.findMajorityFrom>;
-function checks_findMajorityFrom(candidates: __P_findMajorityFrom[0], _ballots: __P_findMajorityFrom[1], _eliminated: __P_findMajorityFrom[2], _activeVotes: __P_findMajorityFrom[3], idx: __P_findMajorityFrom[4]): __Check[] {
-  const __cs: __Check[] = [];
-  const __ok0 = (((0 <= idx) && (idx <= candidates.length)));
-  __cs.push(__C("findMajorityFrom#0", "0 <= idx && idx <= candidates.length", __ok0, () => ({ "idx": idx, "candidates.length": candidates.length })));
-  if (!__ok0) return __cs;
-  return __cs;
+function check_findMajorityFrom(candidates: __P_findMajorityFrom[0], _ballots: __P_findMajorityFrom[1], _eliminated: __P_findMajorityFrom[2], _activeVotes: __P_findMajorityFrom[3], idx: __P_findMajorityFrom[4]): __Fail | undefined {
+  if (!(((0 <= idx) && (idx <= candidates.length)))) return { id: "findMajorityFrom#0", clause: "0 <= idx && idx <= candidates.length", detail: { "idx": idx, "candidates.length": candidates.length } };
+  return undefined;
 }
 export function findMajorityFrom(...args: __P_findMajorityFrom): ReturnType<typeof __core.findMajorityFrom> {
-  return __enforce("findMajorityFrom", args, checks_findMajorityFrom(...args), () => __core.findMajorityFrom(...args));
+  const __f = check_findMajorityFrom(...args);
+  if (__f) throw new PreconditionError("findMajorityFrom", __f.clause, __f.id, args, __f.detail);
+  return __core.findMajorityFrom(...args);
 }
 type __P_findMajorityWinner = Parameters<typeof __core.findMajorityWinner>;
-function checks_findMajorityWinner(_candidates: __P_findMajorityWinner[0], _ballots: __P_findMajorityWinner[1], _eliminated: __P_findMajorityWinner[2], _activeVotes: __P_findMajorityWinner[3]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function findMajorityWinner(...args: __P_findMajorityWinner): ReturnType<typeof __core.findMajorityWinner> {
-  return __enforce("findMajorityWinner", args, checks_findMajorityWinner(...args), () => __core.findMajorityWinner(...args));
+  return __core.findMajorityWinner(...args);
 }
 type __P_findLowestFrom = Parameters<typeof __core.findLowestFrom>;
-function checks_findLowestFrom(candidates: __P_findLowestFrom[0], _ballots: __P_findLowestFrom[1], _eliminated: __P_findLowestFrom[2], idx: __P_findLowestFrom[3]): __Check[] {
-  const __cs: __Check[] = [];
-  const __ok0 = (((0 <= idx) && (idx <= candidates.length)));
-  __cs.push(__C("findLowestFrom#0", "0 <= idx && idx <= candidates.length", __ok0, () => ({ "idx": idx, "candidates.length": candidates.length })));
-  if (!__ok0) return __cs;
-  return __cs;
+function check_findLowestFrom(candidates: __P_findLowestFrom[0], _ballots: __P_findLowestFrom[1], _eliminated: __P_findLowestFrom[2], idx: __P_findLowestFrom[3]): __Fail | undefined {
+  if (!(((0 <= idx) && (idx <= candidates.length)))) return { id: "findLowestFrom#0", clause: "0 <= idx && idx <= candidates.length", detail: { "idx": idx, "candidates.length": candidates.length } };
+  return undefined;
 }
 export function findLowestFrom(...args: __P_findLowestFrom): ReturnType<typeof __core.findLowestFrom> {
-  return __enforce("findLowestFrom", args, checks_findLowestFrom(...args), () => __core.findLowestFrom(...args));
+  const __f = check_findLowestFrom(...args);
+  if (__f) throw new PreconditionError("findLowestFrom", __f.clause, __f.id, args, __f.detail);
+  return __core.findLowestFrom(...args);
 }
 type __P_findLowestActive = Parameters<typeof __core.findLowestActive>;
-function checks_findLowestActive(_candidates: __P_findLowestActive[0], _ballots: __P_findLowestActive[1], _eliminated: __P_findLowestActive[2]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function findLowestActive(...args: __P_findLowestActive): ReturnType<typeof __core.findLowestActive> {
-  return __enforce("findLowestActive", args, checks_findLowestActive(...args), () => __core.findLowestActive(...args));
+  return __core.findLowestActive(...args);
 }
 type __P_allActiveEqual = Parameters<typeof __core.allActiveEqual>;
-function checks_allActiveEqual(_candidates: __P_allActiveEqual[0], _ballots: __P_allActiveEqual[1], _eliminated: __P_allActiveEqual[2], _targetVotes: __P_allActiveEqual[3]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function allActiveEqual(...args: __P_allActiveEqual): ReturnType<typeof __core.allActiveEqual> {
-  return __enforce("allActiveEqual", args, checks_allActiveEqual(...args), () => __core.allActiveEqual(...args));
+  return __core.allActiveEqual(...args);
 }
 type __P_tallyRound = Parameters<typeof __core.tallyRound>;
-function checks_tallyRound(_candidates: __P_tallyRound[0], _ballots: __P_tallyRound[1], _eliminated: __P_tallyRound[2]): __Check[] {
-  const __cs: __Check[] = [];
-  return __cs;
-}
 export function tallyRound(...args: __P_tallyRound): ReturnType<typeof __core.tallyRound> {
-  return __enforce("tallyRound", args, checks_tallyRound(...args), () => __core.tallyRound(...args));
+  return __core.tallyRound(...args);
 }
 
 export const can = {
-  firstActiveChoice: (...args: __P_firstActiveChoice): boolean => __holds(checks_firstActiveChoice(...args)),
-  countVotesFor: (...args: __P_countVotesFor): boolean => __holds(checks_countVotesFor(...args)),
-  countExhausted: (...args: __P_countExhausted): boolean => __holds(checks_countExhausted(...args)),
-  sumActiveVotes: (...args: __P_sumActiveVotes): boolean => __holds(checks_sumActiveVotes(...args)),
-  ballotConservation: (...args: __P_ballotConservation): boolean => __holds(checks_ballotConservation(...args)),
-  isMajority: (...args: __P_isMajority): boolean => __holds(checks_isMajority(...args)),
-  resolveVoterId: (...args: __P_resolveVoterId): boolean => __holds(checks_resolveVoterId(...args)),
-  canAcceptBallot: (...args: __P_canAcceptBallot): boolean => __holds(checks_canAcceptBallot(...args)),
-  redactBallots: (...args: __P_redactBallots): boolean => __holds(checks_redactBallots(...args)),
-  redactionPreservesCounts: (...args: __P_redactionPreservesCounts): boolean => __holds(checks_redactionPreservesCounts(...args)),
-  findVoterFrom: (...args: __P_findVoterFrom): boolean => __holds(checks_findVoterFrom(...args)),
-  findVoter: (...args: __P_findVoter): boolean => __holds(checks_findVoter(...args)),
-  replaceBallotAt: (...args: __P_replaceBallotAt): boolean => __holds(checks_replaceBallotAt(...args)),
-  upsertBallot: (...args: __P_upsertBallot): boolean => __holds(checks_upsertBallot(...args)),
-  findMajorityFrom: (...args: __P_findMajorityFrom): boolean => __holds(checks_findMajorityFrom(...args)),
-  findMajorityWinner: (...args: __P_findMajorityWinner): boolean => __holds(checks_findMajorityWinner(...args)),
-  findLowestFrom: (...args: __P_findLowestFrom): boolean => __holds(checks_findLowestFrom(...args)),
-  findLowestActive: (...args: __P_findLowestActive): boolean => __holds(checks_findLowestActive(...args)),
-  allActiveEqual: (...args: __P_allActiveEqual): boolean => __holds(checks_allActiveEqual(...args)),
-  tallyRound: (...args: __P_tallyRound): boolean => __holds(checks_tallyRound(...args)),
+  firstActiveChoice: (..._args: __P_firstActiveChoice): boolean => true,
+  countVotesFor: (..._args: __P_countVotesFor): boolean => true,
+  countExhausted: (..._args: __P_countExhausted): boolean => true,
+  sumActiveVotes: (..._args: __P_sumActiveVotes): boolean => true,
+  ballotConservation: (...args: __P_ballotConservation): boolean => check_ballotConservation(...args) === undefined,
+  isMajority: (..._args: __P_isMajority): boolean => true,
+  resolveVoterId: (..._args: __P_resolveVoterId): boolean => true,
+  canAcceptBallot: (..._args: __P_canAcceptBallot): boolean => true,
+  redactBallots: (...args: __P_redactBallots): boolean => check_redactBallots(...args) === undefined,
+  redactionPreservesCounts: (...args: __P_redactionPreservesCounts): boolean => check_redactionPreservesCounts(...args) === undefined,
+  findVoterFrom: (...args: __P_findVoterFrom): boolean => check_findVoterFrom(...args) === undefined,
+  findVoter: (..._args: __P_findVoter): boolean => true,
+  replaceBallotAt: (...args: __P_replaceBallotAt): boolean => check_replaceBallotAt(...args) === undefined,
+  upsertBallot: (...args: __P_upsertBallot): boolean => check_upsertBallot(...args) === undefined,
+  findMajorityFrom: (...args: __P_findMajorityFrom): boolean => check_findMajorityFrom(...args) === undefined,
+  findMajorityWinner: (..._args: __P_findMajorityWinner): boolean => true,
+  findLowestFrom: (...args: __P_findLowestFrom): boolean => check_findLowestFrom(...args) === undefined,
+  findLowestActive: (..._args: __P_findLowestActive): boolean => true,
+  allActiveEqual: (..._args: __P_allActiveEqual): boolean => true,
+  tallyRound: (..._args: __P_tallyRound): boolean => true,
 };
