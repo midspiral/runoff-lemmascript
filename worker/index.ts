@@ -14,8 +14,9 @@ import {
   stytchConfigured,
   type StytchConfig,
 } from "./stytch";
+import { resendConfigured, sendResendOtp, type ResendConfig } from "./resend";
 
-export interface Env extends StytchConfig {
+export interface Env extends StytchConfig, ResendConfig {
   POLLS: DurableObjectNamespace<RunoffPoll>;
   ASSETS: Fetcher;
   AUTH_SECRET?: string;
@@ -98,12 +99,22 @@ function signingSecret(request: Request, env: Env): string | null {
   return null;
 }
 
-function emailAuthMode(request: Request, env: Env): "email" | "development" | "unconfigured" {
+function emailAuthProvider(
+  request: Request,
+  env: Env,
+): "resend" | "stytch" | "development" | "unconfigured" {
   const hasSecret = signingSecret(request, env) !== null;
   if (!hasSecret) return "unconfigured";
-  if (stytchConfigured(env)) return "email";
+  if (resendConfigured(env)) return "resend";
+  if (stytchConfigured(env)) return "stytch";
   if (localDevAuth(request, env)) return "development";
   return "unconfigured";
+}
+
+function emailAuthMode(request: Request, env: Env): "email" | "development" | "unconfigured" {
+  const p = emailAuthProvider(request, env);
+  if (p === "resend" || p === "stytch") return "email";
+  return p;
 }
 
 function b64urlEncode(bytes: Uint8Array): string {
@@ -485,9 +496,9 @@ export default {
     }
 
     if (url.pathname === "/api/auth/otp/send" && request.method === "POST") {
-      const mode = emailAuthMode(request, env);
+      const provider = emailAuthProvider(request, env);
       const secret = signingSecret(request, env);
-      if (mode === "unconfigured" || !secret) {
+      if (provider === "unconfigured" || !secret) {
         const issue = configurationIssue(env);
         if (issue) console.error("Email verification configuration issue", issue);
         return json({ error: "Email verification is not configured on this server." }, 503);
@@ -497,7 +508,7 @@ export default {
         const email = normalizeEmail(body.email);
         if (!email) return json({ error: "Enter a valid email address." }, 400);
 
-        if (mode === "development") {
+        if (provider === "development") {
           const devCode = randomSixDigitCode();
           const challenge = await signToken(
             { k: "otp", email, methodId: "dev", devCodeHash: await digest(devCode) },
@@ -506,6 +517,22 @@ export default {
           );
           return json(
             { sent: true, email, devCode },
+            200,
+            [serializeCookie(request, "otp", challenge, OTP_TTL_SECONDS)],
+          );
+        }
+
+        if (provider === "resend") {
+          const code = randomSixDigitCode();
+          const nonce = randomCode();
+          await sendResendOtp(env, email, code);
+          const challenge = await signToken(
+            { k: "otp", email, methodId: "resend", nonce, codeHash: await digest(`${nonce}:${code}`) },
+            secret,
+            OTP_TTL_SECONDS,
+          );
+          return json(
+            { sent: true, email },
             200,
             [serializeCookie(request, "otp", challenge, OTP_TTL_SECONDS)],
           );
@@ -531,9 +558,9 @@ export default {
     }
 
     if (url.pathname === "/api/auth/otp/verify" && request.method === "POST") {
-      const mode = emailAuthMode(request, env);
+      const provider = emailAuthProvider(request, env);
       const secret = signingSecret(request, env);
-      if (mode === "unconfigured" || !secret) {
+      if (provider === "unconfigured" || !secret) {
         return json({ error: "Email verification is not configured on this server." }, 503);
       }
       try {
@@ -558,10 +585,18 @@ export default {
 
         let verified: { email: string } | null = null;
         if (typeof challenge.devCodeHash === "string") {
-          if (mode === "development" && (await digest(code)) === challenge.devCodeHash) {
+          if (provider === "development" && (await digest(code)) === challenge.devCodeHash) {
             verified = { email: challenge.email.trim().toLowerCase() };
           }
-        } else if (mode === "email") {
+        } else if (
+          challenge.methodId === "resend" &&
+          typeof challenge.nonce === "string" &&
+          typeof challenge.codeHash === "string"
+        ) {
+          if (provider === "resend" && (await digest(`${challenge.nonce}:${code}`)) === challenge.codeHash) {
+            verified = { email: challenge.email.trim().toLowerCase() };
+          }
+        } else if (provider === "stytch") {
           verified = await authenticateEmailOtp(env, challenge.methodId, code, challenge.email);
         }
 

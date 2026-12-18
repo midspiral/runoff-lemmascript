@@ -17,7 +17,7 @@ npm run dev                     # Local Vite + Cloudflare Worker + Durable Objec
 npm run deploy                  # Production build + wrangler deploy
 ```
 
-For production email-verified polls, configure `AUTH_SECRET`, `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, and `STYTCH_ENV` via `npx wrangler secret put` (see [DESIGN.md](DESIGN.md#worker-secrets--local-dev-configuration)).
+For production email-verified polls, configure `AUTH_SECRET` plus either **Resend** (`RESEND_API_KEY`, `EMAIL_FROM`, e.g. `Runoff <noreply@lemmascript.app>`) or Stytch (`STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV`) via `npx wrangler secret put` (see [DESIGN.md](DESIGN.md#worker-secrets--local-dev-configuration)).
 
 ## Verification Stack
 
