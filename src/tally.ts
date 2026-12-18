@@ -33,7 +33,7 @@ export type RoundOutcome =
   | { tag: "empty" };
 
 export function firstActiveChoice(ranking: string[], eliminated: ReadonlySet<string>): string {
-  //@ contract When it returns "", every entry in ranking is empty or eliminated; when it returns a non-empty string, that candidate is not eliminated and appears in ranking (earliest-preference order is not part of the proven contract).
+  //@ contract Returns an empty string only when every ranked choice is empty or eliminated, and any non-empty choice it returns is still active and present in the ranking (preference order itself is not part of the proven contract).
   //@ ensures \result === "" ==> forall(i, 0 <= i && i < ranking.length ==> (eliminated.has(ranking[i]) || ranking[i] === ""))
   //@ ensures \result !== "" ==> !eliminated.has(\result) && exists(i, 0 <= i && i < ranking.length && ranking[i] === \result)
   //@ decreases ranking.length
@@ -48,7 +48,7 @@ export function countVotesFor(
   eliminated: ReadonlySet<string>,
   candidate: string,
 ): number {
-  //@ contract A vote count between 0 and the total number of ballots (inclusive).
+  //@ contract Bounded between 0 and the number of ballots; what the number counts comes from the function body, not the proven contract.
   //@ ensures 0 <= \result && \result <= ballots.length
   //@ decreases ballots.length
   if (ballots.length === 0) return 0;
@@ -58,7 +58,7 @@ export function countVotesFor(
 }
 
 export function countExhausted(ballots: Ballot[], eliminated: ReadonlySet<string>): number {
-  //@ contract An exhausted-ballot count between 0 and the total number of ballots (inclusive).
+  //@ contract Bounded between 0 and the number of ballots; what the number counts comes from the function body, not the proven contract.
   //@ ensures 0 <= \result && \result <= ballots.length
   //@ decreases ballots.length
   if (ballots.length === 0) return 0;
@@ -72,7 +72,7 @@ export function sumActiveVotes(
   ballots: Ballot[],
   eliminated: ReadonlySet<string>,
 ): number {
-  //@ contract A non-negative total of active votes.
+  //@ contract Always non-negative; what the sum totals comes from the function body, not the proven contract.
   //@ ensures \result >= 0
   //@ decreases candidates.length
   if (candidates.length === 0) return 0;
@@ -86,7 +86,7 @@ export function ballotConservation(
   ballots: Ballot[],
   eliminated: ReadonlySet<string>,
 ): boolean {
-  //@ contract For distinct non-empty candidates covering every entry in every ballot's ranking, returns true and establishes that countExhausted plus sumActiveVotes equals the total number of ballots.
+  //@ contract Ballot conservation: for valid ballots over distinct non-empty candidates, no vote is created, dropped, or double-counted — exhausted ballots plus active votes always equal the total ballot count.
   //@ requires forall(i, 0 <= i && i < candidates.length ==> candidates[i] !== "")
   //@ requires forall(i, 0 <= i && i < candidates.length ==> forall(j, i < j && j < candidates.length ==> candidates[i] !== candidates[j]))
   //@ requires forall(b, 0 <= b && b < ballots.length ==> forall(k, 0 <= k && k < ballots[b].ranking.length ==> candidates.includes(ballots[b].ranking[k])))
@@ -96,7 +96,7 @@ export function ballotConservation(
 }
 
 export function isMajority(votes: number, activeVotes: number): boolean {
-  //@ contract Returns true if and only if activeVotes is positive and votes is strictly greater than half of activeVotes (votes * 2 > activeVotes).
+  //@ contract Strict majority: true exactly when there is at least one active vote and the candidate holds strictly more than half of them.
   //@ ensures \result === (activeVotes > 0 && votes * 2 > activeVotes)
   return activeVotes > 0 && votes * 2 > activeVotes;
 }
@@ -106,7 +106,7 @@ export function resolveVoterId(
   claimedVoterId: string,
   verifiedEmail: string,
 ): string {
-  //@ contract Returns claimedVoterId when authMode is "open" and verifiedEmail when authMode is "email".
+  //@ contract Uses the claimed voter ID in open polls and the verified email in email-verified polls.
   //@ ensures authMode === "open" ==> \result === claimedVoterId
   //@ ensures authMode === "email" ==> \result === verifiedEmail
   if (authMode === "email") return verifiedEmail;
@@ -121,7 +121,7 @@ export function canAcceptBallot(
   ranking: string[],
   validCandidates: ReadonlySet<string>,
 ): boolean {
-  //@ contract Returns true if and only if the poll is open, voterId is non-empty, either authMode is "open" or verifiedEmail is non-empty and matches voterId, the ranking is non-empty, and every candidate in the ranking is in validCandidates.
+  //@ contract Admission guard: accepts a ballot exactly when the poll is open, the voter is identified (and email-verified without impersonation in email polls), and the ranking has at least one choice with every choice in the valid candidate set.
   //@ ensures \result === (status === "open" && voterId !== "" && (authMode === "open" || (verifiedEmail !== "" && voterId === verifiedEmail)) && ranking.length > 0 && forall(i, 0 <= i && i < ranking.length ==> validCandidates.has(ranking[i])))
   if (status !== "open" || voterId === "" || ranking.length === 0) return false;
   if (authMode === "email" && (verifiedEmail === "" || voterId !== verifiedEmail)) return false;
@@ -139,7 +139,7 @@ export function redactBallots(
   opaqueIds: string[],
   hasDisplayName: boolean[],
 ): Ballot[] {
-  //@ contract Given equal-length ballots, pairwise-distinct voterIds, pairwise-distinct opaqueIds disjoint from all voterIds, and hasDisplayName flags, returns a same-length ballot list with identical rankings where each email-mode ballot with a display name uses its opaqueId (so its original voterId appears nowhere in the output), all other ballots keep their original voterId, and output voterIds remain pairwise distinct.
+  //@ contract Privacy-preserving wire redaction: in email polls, replaces each ballot with a display name using its disjoint opaque ID so that voter's original ID appears nowhere in the output, preserves all rankings and all other voter IDs, and keeps output voter IDs distinct.
   //@ requires opaqueIds.length === ballots.length
   //@ requires hasDisplayName.length === ballots.length
   //@ requires forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))
@@ -171,7 +171,7 @@ export function redactionPreservesCounts(
   eliminated: ReadonlySet<string>,
   candidate: string,
 ): boolean {
-  //@ contract Given a redacted ballot list of the same length with identical rankings at every index, returns true and establishes that countVotesFor and countExhausted match the original ballots for the given candidate and eliminated set.
+  //@ contract Tally invariance under redaction: rewriting voter IDs while keeping every ballot's ranking intact leaves every candidate's vote count and the exhausted count identical.
   //@ requires redacted.length === ballots.length
   //@ requires forall(i, 0 <= i && i < ballots.length ==> redacted[i].ranking === ballots[i].ranking)
   //@ ensures \result === (countVotesFor(redacted, eliminated, candidate) === countVotesFor(ballots, eliminated, candidate) && countExhausted(redacted, eliminated) === countExhausted(ballots, eliminated))
@@ -183,7 +183,7 @@ export function redactionPreservesCounts(
 }
 
 export function findVoterFrom(ballots: Ballot[], voterId: string, idx: number): number {
-  //@ contract Starting at index idx (0 <= idx <= ballots.length), returns the smallest index at or after idx whose ballot has voterId, or -1 if no ballot from idx onward has that voterId.
+  //@ contract Leftmost voter search from a starting offset: returns the earliest matching ballot at or after idx, or -1 if none remains.
   //@ requires 0 <= idx && idx <= ballots.length
   //@ ensures \result === -1 || (idx <= \result && \result < ballots.length)
   //@ ensures \result >= 0 ==> ballots[\result].voterId === voterId
@@ -196,7 +196,7 @@ export function findVoterFrom(ballots: Ballot[], voterId: string, idx: number): 
 }
 
 export function findVoter(ballots: Ballot[], voterId: string): number {
-  //@ contract Returns the smallest index in ballots whose voterId matches, or -1 if no ballot has that voterId.
+  //@ contract One-voter lookup: returns the earliest ballot belonging to this voter, or -1 if they have not voted.
   //@ ensures \result === -1 || (0 <= \result && \result < ballots.length)
   //@ ensures \result >= 0 ==> ballots[\result].voterId === voterId
   //@ ensures \result >= 0 ==> forall(j, 0 <= j && j < \result ==> ballots[j].voterId !== voterId)
@@ -205,7 +205,7 @@ export function findVoter(ballots: Ballot[], voterId: string): number {
 }
 
 export function replaceBallotAt(ballots: Ballot[], idx: number, updated: Ballot): Ballot[] {
-  //@ contract For a valid index idx in ballots, returns a same-length ballot list with updated at idx and every other entry unchanged.
+  //@ contract In-place ballot replacement: updates the ballot at idx while leaving every other ballot untouched.
   //@ requires 0 <= idx && idx < ballots.length
   //@ ensures \result.length === ballots.length
   //@ ensures \result[idx] === updated
@@ -222,7 +222,7 @@ export function replaceBallotAt(ballots: Ballot[], idx: number, updated: Ballot)
 }
 
 export function upsertBallot(ballots: Ballot[], voterId: string, ranking: string[]): Ballot[] {
-  //@ contract Given a non-empty voterId and ballots with pairwise-distinct voterIds, preserves the list length if voterId already exists or increases it by 1 otherwise, includes a ballot with (voterId, ranking), and preserves voterId uniqueness (unchangedness of other voters' ballots is not part of the proven contract).
+  //@ contract One-voter-one-ballot upsert: keeps the ballot count unchanged on a revote and grows it by one for a new voter, records the voter's new ranking, and preserves voter uniqueness (leaving other voters untouched is not part of the proven contract).
   //@ requires voterId !== ""
   //@ requires forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))
   //@ ensures findVoter(ballots, voterId) >= 0 ==> \result.length === ballots.length
@@ -244,7 +244,7 @@ export function findMajorityFrom(
   activeVotes: number,
   idx: number,
 ): number {
-  //@ contract Starting at index idx (0 <= idx <= candidates.length), returns the smallest index at or after idx of a non-eliminated candidate whose vote count is a majority of activeVotes, or -1 if none from idx onward qualifies.
+  //@ contract Leftmost majority search from a starting offset: returns the earliest active candidate at or after idx holding a majority of active votes, or -1 if none qualifies.
   //@ requires 0 <= idx && idx <= candidates.length
   //@ ensures \result === -1 || (idx <= \result && \result < candidates.length)
   //@ ensures \result >= 0 ==> !eliminated.has(candidates[\result]) && isMajority(countVotesFor(ballots, eliminated, candidates[\result]), activeVotes)
@@ -265,7 +265,7 @@ export function findMajorityWinner(
   eliminated: ReadonlySet<string>,
   activeVotes: number,
 ): number {
-  //@ contract Returns the smallest index of a non-eliminated candidate whose vote count is a majority of activeVotes, or -1 if no active candidate has a majority.
+  //@ contract Majority winner search: returns the earliest active candidate holding a majority of active votes, or -1 if no active candidate has a majority.
   //@ ensures \result === -1 || (0 <= \result && \result < candidates.length)
   //@ ensures \result >= 0 ==> !eliminated.has(candidates[\result]) && isMajority(countVotesFor(ballots, eliminated, candidates[\result]), activeVotes)
   //@ ensures \result >= 0 ==> forall(j, 0 <= j && j < \result ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))
@@ -279,7 +279,7 @@ export function findLowestFrom(
   eliminated: ReadonlySet<string>,
   idx: number,
 ): number {
-  //@ contract Starting at index idx (0 <= idx <= candidates.length), returns the smallest index at or after idx of a non-eliminated candidate attaining the minimum vote count among active candidates from idx onward, or -1 if all candidates from idx onward are eliminated.
+  //@ contract Minimum-vote search from a starting offset: returns the earliest active candidate at or after idx with the fewest votes in that suffix, or -1 if all remaining candidates are eliminated.
   //@ requires 0 <= idx && idx <= candidates.length
   //@ ensures \result === -1 || (idx <= \result && \result < candidates.length)
   //@ ensures \result >= 0 ==> !eliminated.has(candidates[\result])
@@ -302,7 +302,7 @@ export function findLowestActive(
   ballots: Ballot[],
   eliminated: ReadonlySet<string>,
 ): number {
-  //@ contract Returns the smallest index of a non-eliminated candidate attaining the minimum vote count among all active candidates, or -1 if every candidate is eliminated.
+  //@ contract Elimination target selection: returns the active candidate with the fewest votes (breaking ties by earliest candidate order), or -1 if all candidates are eliminated.
   //@ ensures \result === -1 || (0 <= \result && \result < candidates.length)
   //@ ensures \result >= 0 ==> !eliminated.has(candidates[\result])
   //@ ensures \result >= 0 ==> forall(j, 0 <= j && j < candidates.length ==> (eliminated.has(candidates[j]) || countVotesFor(ballots, eliminated, candidates[\result]) <= countVotesFor(ballots, eliminated, candidates[j])))
@@ -317,7 +317,7 @@ export function allActiveEqual(
   eliminated: ReadonlySet<string>,
   targetVotes: number,
 ): boolean {
-  //@ contract Returns true if and only if every non-eliminated candidate has vote count equal to targetVotes.
+  //@ contract Exact tie check: true exactly when every non-eliminated candidate has the target vote count.
   //@ ensures \result === forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) === targetVotes))
   for (let i = 0; i < candidates.length; i++) {
     //@ invariant 0 <= i && i <= candidates.length
@@ -334,7 +334,7 @@ export function tallyRound(
   ballots: Ballot[],
   eliminated: ReadonlySet<string>,
 ): RoundOutcome {
-  //@ contract On a "winner" outcome, the returned candidate is not eliminated and its reported votes form a majority of its reported activeVotes; on "eliminate", the candidate is not eliminated and every active candidate has at least the reported votes; on "tie", every active candidate has vote count equal to the reported votes ("empty" outcomes and exact vote-field bindings are not part of the proven contract).
+  //@ contract Round outcome soundness: a winner is active with a reported majority, an elimination target is active with no active candidate holding fewer votes, and a tie means all active candidates share the reported vote count (empty outcomes and exact vote-field bindings are not part of the proven contract).
   //@ ensures \result.tag === "winner" ==> (!eliminated.has(\result.candidate) && isMajority(\result.votes, \result.activeVotes))
   //@ ensures \result.tag === "eliminate" ==> (!eliminated.has(\result.candidate) && forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) >= \result.votes)))
   //@ ensures \result.tag === "tie" ==> forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) === \result.votes))

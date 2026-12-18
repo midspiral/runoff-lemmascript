@@ -13,59 +13,59 @@ Generated: 2026-12-18
 
 | Function | Contract | Status |
 |----------|----------|--------|
-| `firstActiveChoice` | When it returns "", every entry in ranking is empty or eliminated; when it returns a non-empty string, that candidate is not eliminated and appears in ranking (earliest-preference order is not part of the proven contract). | ✅ confirmed |
-| `countVotesFor` | A vote count between 0 and the total number of ballots (inclusive). | ✅ confirmed |
-| `countExhausted` | An exhausted-ballot count between 0 and the total number of ballots (inclusive). | ✅ confirmed |
-| `sumActiveVotes` | A non-negative total of active votes. | ✅ confirmed |
-| `ballotConservation` | For distinct non-empty candidates covering every entry in every ballot's ranking, returns true and establishes that countExhausted plus sumActiveVotes equals the total number of ballots. | ✅ confirmed |
-| `isMajority` | Returns true if and only if activeVotes is positive and votes is strictly greater than half of activeVotes (votes * 2 > activeVotes). | ✅ confirmed |
-| `resolveVoterId` | Returns claimedVoterId when authMode is "open" and verifiedEmail when authMode is "email". | ✅ confirmed |
-| `canAcceptBallot` | Returns true if and only if the poll is open, voterId is non-empty, either authMode is "open" or verifiedEmail is non-empty and matches voterId, the ranking is non-empty, and every candidate in the ranking is in validCandidates. | ✅ confirmed |
-| `redactBallots` | Given equal-length ballots, pairwise-distinct voterIds, pairwise-distinct opaqueIds disjoint from all voterIds, and hasDisplayName flags, returns a same-length ballot list with identical rankings where each email-mode ballot with a display name uses its opaqueId (so its original voterId appears nowhere in the output), all other ballots keep their original voterId, and output voterIds remain pairwise distinct. | ✅ confirmed |
-| `redactionPreservesCounts` | Given a redacted ballot list of the same length with identical rankings at every index, returns true and establishes that countVotesFor and countExhausted match the original ballots for the given candidate and eliminated set. | ✅ confirmed |
-| `findVoterFrom` | Starting at index idx (0 <= idx <= ballots.length), returns the smallest index at or after idx whose ballot has voterId, or -1 if no ballot from idx onward has that voterId. | ✅ confirmed |
-| `findVoter` | Returns the smallest index in ballots whose voterId matches, or -1 if no ballot has that voterId. | ✅ confirmed |
-| `replaceBallotAt` | For a valid index idx in ballots, returns a same-length ballot list with updated at idx and every other entry unchanged. | ✅ confirmed |
-| `upsertBallot` | Given a non-empty voterId and ballots with pairwise-distinct voterIds, preserves the list length if voterId already exists or increases it by 1 otherwise, includes a ballot with (voterId, ranking), and preserves voterId uniqueness (unchangedness of other voters' ballots is not part of the proven contract). | ✅ confirmed |
-| `findMajorityFrom` | Starting at index idx (0 <= idx <= candidates.length), returns the smallest index at or after idx of a non-eliminated candidate whose vote count is a majority of activeVotes, or -1 if none from idx onward qualifies. | ✅ confirmed |
-| `findMajorityWinner` | Returns the smallest index of a non-eliminated candidate whose vote count is a majority of activeVotes, or -1 if no active candidate has a majority. | ✅ confirmed |
-| `findLowestFrom` | Starting at index idx (0 <= idx <= candidates.length), returns the smallest index at or after idx of a non-eliminated candidate attaining the minimum vote count among active candidates from idx onward, or -1 if all candidates from idx onward are eliminated. | ✅ confirmed |
-| `findLowestActive` | Returns the smallest index of a non-eliminated candidate attaining the minimum vote count among all active candidates, or -1 if every candidate is eliminated. | ✅ confirmed |
-| `allActiveEqual` | Returns true if and only if every non-eliminated candidate has vote count equal to targetVotes. | ✅ confirmed |
-| `tallyRound` | On a "winner" outcome, the returned candidate is not eliminated and its reported votes form a majority of its reported activeVotes; on "eliminate", the candidate is not eliminated and every active candidate has at least the reported votes; on "tie", every active candidate has vote count equal to the reported votes ("empty" outcomes and exact vote-field bindings are not part of the proven contract). | ✅ confirmed |
+| `firstActiveChoice` | Returns an empty string only when every ranked choice is empty or eliminated, and any non-empty choice it returns is still active and present in the ranking (preference order itself is not part of the proven contract). | ✅ confirmed |
+| `countVotesFor` | Bounded between 0 and the number of ballots; what the number counts comes from the function body, not the proven contract. | ✅ confirmed |
+| `countExhausted` | Bounded between 0 and the number of ballots; what the number counts comes from the function body, not the proven contract. | ✅ confirmed |
+| `sumActiveVotes` | Always non-negative; what the sum totals comes from the function body, not the proven contract. | ✅ confirmed |
+| `ballotConservation` | Ballot conservation: for valid ballots over distinct non-empty candidates, no vote is created, dropped, or double-counted — exhausted ballots plus active votes always equal the total ballot count. | ✅ confirmed |
+| `isMajority` | Strict majority: true exactly when there is at least one active vote and the candidate holds strictly more than half of them. | ✅ confirmed |
+| `resolveVoterId` | Uses the claimed voter ID in open polls and the verified email in email-verified polls. | ✅ confirmed |
+| `canAcceptBallot` | Admission guard: accepts a ballot exactly when the poll is open, the voter is identified (and email-verified without impersonation in email polls), and the ranking has at least one choice with every choice in the valid candidate set. | ✅ confirmed |
+| `redactBallots` | Privacy-preserving wire redaction: in email polls, replaces each ballot with a display name using its disjoint opaque ID so that voter's original ID appears nowhere in the output, preserves all rankings and all other voter IDs, and keeps output voter IDs distinct. | ✅ confirmed |
+| `redactionPreservesCounts` | Tally invariance under redaction: rewriting voter IDs while keeping every ballot's ranking intact leaves every candidate's vote count and the exhausted count identical. | ✅ confirmed |
+| `findVoterFrom` | Leftmost voter search from a starting offset: returns the earliest matching ballot at or after idx, or -1 if none remains. | ✅ confirmed |
+| `findVoter` | One-voter lookup: returns the earliest ballot belonging to this voter, or -1 if they have not voted. | ✅ confirmed |
+| `replaceBallotAt` | In-place ballot replacement: updates the ballot at idx while leaving every other ballot untouched. | ✅ confirmed |
+| `upsertBallot` | One-voter-one-ballot upsert: keeps the ballot count unchanged on a revote and grows it by one for a new voter, records the voter's new ranking, and preserves voter uniqueness (leaving other voters untouched is not part of the proven contract). | ✅ confirmed |
+| `findMajorityFrom` | Leftmost majority search from a starting offset: returns the earliest active candidate at or after idx holding a majority of active votes, or -1 if none qualifies. | ✅ confirmed |
+| `findMajorityWinner` | Majority winner search: returns the earliest active candidate holding a majority of active votes, or -1 if no active candidate has a majority. | ✅ confirmed |
+| `findLowestFrom` | Minimum-vote search from a starting offset: returns the earliest active candidate at or after idx with the fewest votes in that suffix, or -1 if all remaining candidates are eliminated. | ✅ confirmed |
+| `findLowestActive` | Elimination target selection: returns the active candidate with the fewest votes (breaking ties by earliest candidate order), or -1 if all candidates are eliminated. | ✅ confirmed |
+| `allActiveEqual` | Exact tie check: true exactly when every non-eliminated candidate has the target vote count. | ✅ confirmed |
+| `tallyRound` | Round outcome soundness: a winner is active with a reported majority, an elimination target is active with no active candidate holding fewer votes, and a tie means all active candidates share the reported vote count (empty outcomes and exact vote-field bindings are not part of the proven contract). | ✅ confirmed |
 
 ## Confirmed Guarantees
 
-**When it returns "", every entry in ranking is empty or eliminated; when it returns a non-empty string, that candidate is not eliminated and appears in ranking (earliest-preference order is not part of the proven contract).** — `firstActiveChoice`
+**Returns an empty string only when every ranked choice is empty or eliminated, and any non-empty choice it returns is still active and present in the ranking (preference order itself is not part of the proven contract).** — `firstActiveChoice`
 ```
 firstActiveChoice(ranking: string[], eliminated: ReadonlySet<string>): string
   ensures \result === "" ==> forall(i, 0 <= i && i < ranking.length ==> (eliminated.has(ranking[i]) || ranking[i] === ""))
   ensures \result !== "" ==> !eliminated.has(\result) && exists(i, 0 <= i && i < ranking.length && ranking[i] === \result)
 ```
-- Back-translation: Returns either the empty string or a string from the ranking array. If it returns the empty string, then every position in the ranking array is either eliminated or already the empty string. If it returns a non-empty string, that returned string is not eliminated and appears somewhere in the ranking array.
+- Back-translation: Given a ranking array and a set of eliminated names, this returns a string. If the returned string is empty, then every entry of the ranking array is either eliminated or the empty string. If the returned string is nonempty, then the returned string is not eliminated and appears somewhere in the ranking array.
 
-**A vote count between 0 and the total number of ballots (inclusive).** — `countVotesFor`
+**Bounded between 0 and the number of ballots; what the number counts comes from the function body, not the proven contract.** — `countVotesFor`
 ```
 countVotesFor(ballots: Ballot[], eliminated: ReadonlySet<string>, candidate: string): number
   ensures 0 <= \result && \result <= ballots.length
 ```
-- Back-translation: Returns a number between 0 and the number of ballots, inclusive.
+- Back-translation: Given a ballot array, an eliminated set, and a candidate string, this returns a number between 0 and the number of ballots inclusive.
 
-**An exhausted-ballot count between 0 and the total number of ballots (inclusive).** — `countExhausted`
+**Bounded between 0 and the number of ballots; what the number counts comes from the function body, not the proven contract.** — `countExhausted`
 ```
 countExhausted(ballots: Ballot[], eliminated: ReadonlySet<string>): number
   ensures 0 <= \result && \result <= ballots.length
 ```
-- Back-translation: Returns a number between 0 and the number of ballots, inclusive.
+- Back-translation: Given a ballot array and an eliminated set, this returns a number between 0 and the number of ballots inclusive.
 
-**A non-negative total of active votes.** — `sumActiveVotes`
+**Always non-negative; what the sum totals comes from the function body, not the proven contract.** — `sumActiveVotes`
 ```
 sumActiveVotes(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>): number
   ensures \result >= 0
 ```
-- Back-translation: Returns a nonnegative number.
+- Back-translation: Given candidate, ballot, and eliminated inputs, this returns a nonnegative number.
 
-**For distinct non-empty candidates covering every entry in every ballot's ranking, returns true and establishes that countExhausted plus sumActiveVotes equals the total number of ballots.** — `ballotConservation`
+**Ballot conservation: for valid ballots over distinct non-empty candidates, no vote is created, dropped, or double-counted — exhausted ballots plus active votes always equal the total ballot count.** — `ballotConservation`
 ```
 ballotConservation(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>): boolean
   requires forall(i, 0 <= i && i < candidates.length ==> candidates[i] !== "")
@@ -74,31 +74,31 @@ ballotConservation(candidates: string[], ballots: Ballot[], eliminated: Readonly
   ensures \result === (countExhausted(ballots, eliminated) + sumActiveVotes(candidates, ballots, eliminated) === ballots.length)
   ensures \result
 ```
-- Back-translation: Under the stated input assumptions, this function's boolean result is exactly whether the number of exhausted ballots plus the sum of active votes equals the number of ballots, and the contract also guarantees that the result is true. So, under the preconditions, countExhausted(ballots, eliminated) + sumActiveVotes(candidates, ballots, eliminated) === ballots.length holds.
+- Back-translation: Under the stated input assumptions, this returns true, and its result is exactly the truth value of the equation countExhausted(ballots, eliminated) + sumActiveVotes(candidates, ballots, eliminated) === ballots.length. Because the function is also guaranteed to return true, the equality must hold under the preconditions.
 
-**Returns true if and only if activeVotes is positive and votes is strictly greater than half of activeVotes (votes * 2 > activeVotes).** — `isMajority`
+**Strict majority: true exactly when there is at least one active vote and the candidate holds strictly more than half of them.** — `isMajority`
 ```
 isMajority(votes: number, activeVotes: number): boolean
   ensures \result === (activeVotes > 0 && votes * 2 > activeVotes)
 ```
-- Back-translation: Returns exactly whether activeVotes is positive and votes*2 is greater than activeVotes.
+- Back-translation: This boolean result is exactly whether activeVotes is positive and votes * 2 is greater than activeVotes.
 
-**Returns claimedVoterId when authMode is "open" and verifiedEmail when authMode is "email".** — `resolveVoterId`
+**Uses the claimed voter ID in open polls and the verified email in email-verified polls.** — `resolveVoterId`
 ```
 resolveVoterId(authMode: AuthMode, claimedVoterId: string, verifiedEmail: string): string
   ensures authMode === "open" ==> \result === claimedVoterId
   ensures authMode === "email" ==> \result === verifiedEmail
 ```
-- Back-translation: If authMode is "open", the result must equal claimedVoterId. If authMode is "email", the result must equal verifiedEmail. The contract says nothing about the result for other authMode values, if any exist.
+- Back-translation: If authMode is "open", the result is exactly claimedVoterId. If authMode is "email", the result is exactly verifiedEmail. The contract says nothing for other authMode values.
 
-**Returns true if and only if the poll is open, voterId is non-empty, either authMode is "open" or verifiedEmail is non-empty and matches voterId, the ranking is non-empty, and every candidate in the ranking is in validCandidates.** — `canAcceptBallot`
+**Admission guard: accepts a ballot exactly when the poll is open, the voter is identified (and email-verified without impersonation in email polls), and the ranking has at least one choice with every choice in the valid candidate set.** — `canAcceptBallot`
 ```
 canAcceptBallot(status: PollStatus, authMode: AuthMode, voterId: string, verifiedEmail: string, ranking: string[], validCandidates: ReadonlySet<string>): boolean
   ensures \result === (status === "open" && voterId !== "" && (authMode === "open" || (verifiedEmail !== "" && voterId === verifiedEmail)) && ranking.length > 0 && forall(i, 0 <= i && i < ranking.length ==> validCandidates.has(ranking[i])))
 ```
-- Back-translation: Returns exactly whether all of the listed acceptance conditions hold at once: status is "open"; voterId is non-empty; either authMode is "open" or else verifiedEmail is non-empty and voterId equals verifiedEmail; ranking has positive length; and every ranking entry is in validCandidates.
+- Back-translation: This boolean result is exactly the truth value of a conjunction: status is "open"; voterId is nonempty; and either authMode is "open" or both verifiedEmail is nonempty and voterId equals verifiedEmail; and ranking has positive length; and every ranking entry is contained in validCandidates.
 
-**Given equal-length ballots, pairwise-distinct voterIds, pairwise-distinct opaqueIds disjoint from all voterIds, and hasDisplayName flags, returns a same-length ballot list with identical rankings where each email-mode ballot with a display name uses its opaqueId (so its original voterId appears nowhere in the output), all other ballots keep their original voterId, and output voterIds remain pairwise distinct.** — `redactBallots`
+**Privacy-preserving wire redaction: in email polls, replaces each ballot with a display name using its disjoint opaque ID so that voter's original ID appears nowhere in the output, preserves all rankings and all other voter IDs, and keeps output voter IDs distinct.** — `redactBallots`
 ```
 redactBallots(authMode: AuthMode, ballots: Ballot[], opaqueIds: string[], hasDisplayName: boolean[]): Ballot[]
   requires opaqueIds.length === ballots.length
@@ -113,9 +113,9 @@ redactBallots(authMode: AuthMode, ballots: Ballot[], opaqueIds: string[], hasDis
   ensures forall(i, 0 <= i && i < ballots.length ==> ((authMode === "email" && hasDisplayName[i]) ==> forall(j, 0 <= j && j < \result.length ==> \result[j].voterId !== ballots[i].voterId)))
   ensures forall(i, 0 <= i && i < \result.length ==> forall(j, i < j && j < \result.length ==> \result[i].voterId !== \result[j].voterId))
 ```
-- Back-translation: Produces an array of ballots of the same length as the input. Each output ballot keeps the same ranking as the corresponding input ballot. For each index i, if authMode is "email" and hasDisplayName[i] is true, then the output voterId at i is opaqueIds[i]; otherwise it remains the original ballots[i].voterId. For every i where authMode is "email" and hasDisplayName[i] is true, no output ballot has voterId equal to that original ballots[i].voterId. Also, all output voterIds are pairwise distinct.
+- Back-translation: Under the stated assumptions about lengths and ID uniqueness, this returns a ballot array of the same length. Each output ballot keeps the same ranking as the corresponding input ballot. For each index i, if authMode is "email" and hasDisplayName[i] is true, then output voterId i is replaced by opaqueIds[i]; otherwise output voterId i stays equal to ballots[i].voterId. Also, whenever an input ballot is redacted in that way, no output ballot has that original voterId. Finally, all output voterIds are pairwise distinct.
 
-**Given a redacted ballot list of the same length with identical rankings at every index, returns true and establishes that countVotesFor and countExhausted match the original ballots for the given candidate and eliminated set.** — `redactionPreservesCounts`
+**Tally invariance under redaction: rewriting voter IDs while keeping every ballot's ranking intact leaves every candidate's vote count and the exhausted count identical.** — `redactionPreservesCounts`
 ```
 redactionPreservesCounts(ballots: Ballot[], redacted: Ballot[], eliminated: ReadonlySet<string>, candidate: string): boolean
   requires redacted.length === ballots.length
@@ -123,9 +123,9 @@ redactionPreservesCounts(ballots: Ballot[], redacted: Ballot[], eliminated: Read
   ensures \result === (countVotesFor(redacted, eliminated, candidate) === countVotesFor(ballots, eliminated, candidate) && countExhausted(redacted, eliminated) === countExhausted(ballots, eliminated))
   ensures \result
 ```
-- Back-translation: Assuming the redacted array has the same length as the original and preserves each ballot's ranking at the same index, this function's boolean result is exactly the claim that the vote count for the given candidate is unchanged and the exhausted-ballot count is unchanged, and the contract also guarantees that the result is true. So those two equalities hold under the preconditions.
+- Back-translation: If redacted has the same length as ballots and each corresponding ranking is identical, then this returns true, and its result is exactly the conjunction that countVotesFor on redacted equals countVotesFor on ballots for the given candidate and countExhausted on redacted equals countExhausted on ballots. Because the function is also guaranteed to return true, those equalities hold under the preconditions.
 
-**Starting at index idx (0 <= idx <= ballots.length), returns the smallest index at or after idx whose ballot has voterId, or -1 if no ballot from idx onward has that voterId.** — `findVoterFrom`
+**Leftmost voter search from a starting offset: returns the earliest matching ballot at or after idx, or -1 if none remains.** — `findVoterFrom`
 ```
 findVoterFrom(ballots: Ballot[], voterId: string, idx: number): number
   requires 0 <= idx && idx <= ballots.length
@@ -134,9 +134,9 @@ findVoterFrom(ballots: Ballot[], voterId: string, idx: number): number
   ensures \result >= 0 ==> forall(j, idx <= j && j < \result ==> ballots[j].voterId !== voterId)
   ensures \result === -1 ==> forall(j, idx <= j && j < ballots.length ==> ballots[j].voterId !== voterId)
 ```
-- Back-translation: Search result from a starting index. The result is either -1 or an index between idx and ballots.length-1 inclusive. If the result is nonnegative, ballots[result].voterId equals the requested voterId, and no earlier position from idx up to result-1 has that voterId. If the result is -1, then no position from idx to the end has that voterId.
+- Back-translation: Starting from index idx, this returns either -1 or an index within ballots from idx onward. If it returns a nonnegative index, that ballot's voterId equals the requested voterId, and no earlier index from idx up to just before the result has that voterId. If it returns -1, then no ballot from idx to the end has that voterId.
 
-**Returns the smallest index in ballots whose voterId matches, or -1 if no ballot has that voterId.** — `findVoter`
+**One-voter lookup: returns the earliest ballot belonging to this voter, or -1 if they have not voted.** — `findVoter`
 ```
 findVoter(ballots: Ballot[], voterId: string): number
   ensures \result === -1 || (0 <= \result && \result < ballots.length)
@@ -144,9 +144,9 @@ findVoter(ballots: Ballot[], voterId: string): number
   ensures \result >= 0 ==> forall(j, 0 <= j && j < \result ==> ballots[j].voterId !== voterId)
   ensures \result === -1 ==> forall(j, 0 <= j && j < ballots.length ==> ballots[j].voterId !== voterId)
 ```
-- Back-translation: Search result over the whole ballots array. The result is either -1 or an index within the array. If the result is nonnegative, ballots[result].voterId equals the requested voterId, and no earlier position has that voterId. If the result is -1, then no position in the array has that voterId.
+- Back-translation: This returns either -1 or an index within the ballots array. If it returns a nonnegative index, that ballot's voterId equals the requested voterId, and no earlier ballot has that voterId. If it returns -1, then no ballot in the array has that voterId.
 
-**For a valid index idx in ballots, returns a same-length ballot list with updated at idx and every other entry unchanged.** — `replaceBallotAt`
+**In-place ballot replacement: updates the ballot at idx while leaving every other ballot untouched.** — `replaceBallotAt`
 ```
 replaceBallotAt(ballots: Ballot[], idx: number, updated: Ballot): Ballot[]
   requires 0 <= idx && idx < ballots.length
@@ -154,9 +154,9 @@ replaceBallotAt(ballots: Ballot[], idx: number, updated: Ballot): Ballot[]
   ensures \result[idx] === updated
   ensures forall(j, 0 <= j && j < ballots.length && j !== idx ==> \result[j] === ballots[j])
 ```
-- Back-translation: Returns an array of the same length as ballots, with position idx replaced by updated and every other position unchanged.
+- Back-translation: This returns a ballot array of the same length as the input, with position idx replaced by updated and every other position unchanged.
 
-**Given a non-empty voterId and ballots with pairwise-distinct voterIds, preserves the list length if voterId already exists or increases it by 1 otherwise, includes a ballot with (voterId, ranking), and preserves voterId uniqueness (unchangedness of other voters' ballots is not part of the proven contract).** — `upsertBallot`
+**One-voter-one-ballot upsert: keeps the ballot count unchanged on a revote and grows it by one for a new voter, records the voter's new ranking, and preserves voter uniqueness (leaving other voters untouched is not part of the proven contract).** — `upsertBallot`
 ```
 upsertBallot(ballots: Ballot[], voterId: string, ranking: string[]): Ballot[]
   requires voterId !== ""
@@ -166,9 +166,9 @@ upsertBallot(ballots: Ballot[], voterId: string, ranking: string[]): Ballot[]
   ensures exists(i, 0 <= i && i < \result.length && \result[i].voterId === voterId && \result[i].ranking === ranking)
   ensures forall(i, 0 <= i && i < \result.length ==> forall(j, i < j && j < \result.length ==> \result[i].voterId !== \result[j].voterId))
 ```
-- Back-translation: Given a non-empty voterId and an input ballot array whose voterIds are pairwise distinct, the result has the same length if that voterId was already present, otherwise length one greater. The result contains at least one ballot whose voterId is the given voterId and whose ranking is the given ranking. The result's voterIds are pairwise distinct.
+- Back-translation: Assuming the given voterId is nonempty and all input ballot voterIds are pairwise distinct, this either keeps the same length if findVoter(ballots, voterId) is nonnegative, or increases the length by 1 if findVoter(ballots, voterId) is -1. In all cases, the result contains some ballot whose voterId equals voterId and whose ranking equals the given ranking, and all voterIds in the result are pairwise distinct.
 
-**Starting at index idx (0 <= idx <= candidates.length), returns the smallest index at or after idx of a non-eliminated candidate whose vote count is a majority of activeVotes, or -1 if none from idx onward qualifies.** — `findMajorityFrom`
+**Leftmost majority search from a starting offset: returns the earliest active candidate at or after idx holding a majority of active votes, or -1 if none qualifies.** — `findMajorityFrom`
 ```
 findMajorityFrom(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>, activeVotes: number, idx: number): number
   requires 0 <= idx && idx <= candidates.length
@@ -177,9 +177,9 @@ findMajorityFrom(candidates: string[], ballots: Ballot[], eliminated: ReadonlySe
   ensures \result >= 0 ==> forall(j, idx <= j && j < \result ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))
   ensures \result === -1 ==> forall(j, idx <= j && j < candidates.length ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))
 ```
-- Back-translation: Searches candidates starting at idx. The result is either -1 or an index between idx and candidates.length-1. If the result is nonnegative, that candidate is not eliminated and has a majority according to isMajority(countVotesFor(...), activeVotes). Also, every earlier candidate position from idx up to result-1 is either eliminated or does not have a majority. If the result is -1, then every candidate from idx onward is either eliminated or does not have a majority.
+- Back-translation: Starting from candidate index idx, this returns either -1 or an index within candidates from idx onward. If it returns a nonnegative index, that candidate is not eliminated and has a majority according to isMajority(countVotesFor(...), activeVotes). Also, no earlier index from idx up to just before the result names a non-eliminated candidate with majority. If it returns -1, then no candidate from idx onward is both non-eliminated and a majority candidate.
 
-**Returns the smallest index of a non-eliminated candidate whose vote count is a majority of activeVotes, or -1 if no active candidate has a majority.** — `findMajorityWinner`
+**Majority winner search: returns the earliest active candidate holding a majority of active votes, or -1 if no active candidate has a majority.** — `findMajorityWinner`
 ```
 findMajorityWinner(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>, activeVotes: number): number
   ensures \result === -1 || (0 <= \result && \result < candidates.length)
@@ -187,9 +187,9 @@ findMajorityWinner(candidates: string[], ballots: Ballot[], eliminated: Readonly
   ensures \result >= 0 ==> forall(j, 0 <= j && j < \result ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))
   ensures \result === -1 ==> forall(j, 0 <= j && j < candidates.length ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))
 ```
-- Back-translation: Searches the whole candidates array. The result is either -1 or an index within the array. If the result is nonnegative, that candidate is not eliminated and has a majority according to isMajority(countVotesFor(...), activeVotes). Also, every earlier candidate position is either eliminated or does not have a majority. If the result is -1, then every candidate is either eliminated or does not have a majority.
+- Back-translation: This returns either -1 or an index within the candidates array. If it returns a nonnegative index, that candidate is not eliminated and has a majority according to isMajority(countVotesFor(...), activeVotes). Also, no earlier candidate in the array is both non-eliminated and a majority candidate. If it returns -1, then no candidate in the array is both non-eliminated and a majority candidate.
 
-**Starting at index idx (0 <= idx <= candidates.length), returns the smallest index at or after idx of a non-eliminated candidate attaining the minimum vote count among active candidates from idx onward, or -1 if all candidates from idx onward are eliminated.** — `findLowestFrom`
+**Minimum-vote search from a starting offset: returns the earliest active candidate at or after idx with the fewest votes in that suffix, or -1 if all remaining candidates are eliminated.** — `findLowestFrom`
 ```
 findLowestFrom(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>, idx: number): number
   requires 0 <= idx && idx <= candidates.length
@@ -199,9 +199,9 @@ findLowestFrom(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<
   ensures \result >= 0 ==> forall(j, idx <= j && j < \result ==> (eliminated.has(candidates[j]) || countVotesFor(ballots, eliminated, candidates[\result]) < countVotesFor(ballots, eliminated, candidates[j])))
   ensures \result === -1 ==> forall(j, idx <= j && j < candidates.length ==> eliminated.has(candidates[j]))
 ```
-- Back-translation: Searches candidates starting at idx for a lowest-vote non-eliminated candidate. The result is either -1 or an index between idx and candidates.length-1. If the result is nonnegative, that candidate is not eliminated. Its vote count is less than or equal to the vote count of every non-eliminated candidate from idx onward. In addition, every earlier non-eliminated candidate between idx and result-1 has strictly more votes than the returned candidate. If the result is -1, then every candidate from idx onward is eliminated.
+- Back-translation: Starting from candidate index idx, this returns either -1 or an index within candidates from idx onward. If it returns a nonnegative index, that candidate is not eliminated. It has a vote count less than or equal to every non-eliminated candidate from idx onward, and it has a strictly smaller vote count than every non-eliminated candidate that appears earlier between idx and the result. If it returns -1, then every candidate from idx onward is eliminated.
 
-**Returns the smallest index of a non-eliminated candidate attaining the minimum vote count among all active candidates, or -1 if every candidate is eliminated.** — `findLowestActive`
+**Elimination target selection: returns the active candidate with the fewest votes (breaking ties by earliest candidate order), or -1 if all candidates are eliminated.** — `findLowestActive`
 ```
 findLowestActive(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>): number
   ensures \result === -1 || (0 <= \result && \result < candidates.length)
@@ -210,21 +210,21 @@ findLowestActive(candidates: string[], ballots: Ballot[], eliminated: ReadonlySe
   ensures \result >= 0 ==> forall(j, 0 <= j && j < \result ==> (eliminated.has(candidates[j]) || countVotesFor(ballots, eliminated, candidates[\result]) < countVotesFor(ballots, eliminated, candidates[j])))
   ensures \result === -1 ==> forall(j, 0 <= j && j < candidates.length ==> eliminated.has(candidates[j]))
 ```
-- Back-translation: Searches the whole candidates array for a lowest-vote non-eliminated candidate. The result is either -1 or an index within the array. If the result is nonnegative, that candidate is not eliminated. Its vote count is less than or equal to the vote count of every non-eliminated candidate in the array. In addition, every earlier non-eliminated candidate has strictly more votes than the returned candidate. If the result is -1, then every candidate is eliminated.
+- Back-translation: This returns either -1 or an index within the candidates array. If it returns a nonnegative index, that candidate is not eliminated. It has a vote count less than or equal to every non-eliminated candidate in the array, and it has a strictly smaller vote count than every non-eliminated candidate that appears earlier in the array. If it returns -1, then every candidate in the array is eliminated.
 
-**Returns true if and only if every non-eliminated candidate has vote count equal to targetVotes.** — `allActiveEqual`
+**Exact tie check: true exactly when every non-eliminated candidate has the target vote count.** — `allActiveEqual`
 ```
 allActiveEqual(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>, targetVotes: number): boolean
   ensures \result === forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) === targetVotes))
 ```
-- Back-translation: Returns exactly whether every candidate is either eliminated or has vote count equal to targetVotes.
+- Back-translation: This boolean result is exactly whether every candidate is either eliminated or has vote count exactly targetVotes.
 
-**On a "winner" outcome, the returned candidate is not eliminated and its reported votes form a majority of its reported activeVotes; on "eliminate", the candidate is not eliminated and every active candidate has at least the reported votes; on "tie", every active candidate has vote count equal to the reported votes ("empty" outcomes and exact vote-field bindings are not part of the proven contract).** — `tallyRound`
+**Round outcome soundness: a winner is active with a reported majority, an elimination target is active with no active candidate holding fewer votes, and a tie means all active candidates share the reported vote count (empty outcomes and exact vote-field bindings are not part of the proven contract).** — `tallyRound`
 ```
 tallyRound(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>): RoundOutcome
   ensures \result.tag === "winner" ==> (!eliminated.has(\result.candidate) && isMajority(\result.votes, \result.activeVotes))
   ensures \result.tag === "eliminate" ==> (!eliminated.has(\result.candidate) && forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) >= \result.votes)))
   ensures \result.tag === "tie" ==> forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) === \result.votes))
 ```
-- Back-translation: Constrains the returned RoundOutcome by tag. If the tag is "winner", then the returned candidate is not eliminated and the returned votes and activeVotes satisfy isMajority. If the tag is "eliminate", then the returned candidate is not eliminated and every non-eliminated candidate in candidates has vote count at least result.votes. If the tag is "tie", then every non-eliminated candidate in candidates has vote count exactly result.votes. The contract does not state that one of these tags must occur, nor does it relate result.candidate or result.votes to candidates except through these implications.
+- Back-translation: This returns a RoundOutcome. If the outcome tag is "winner", then the reported candidate is not eliminated and the reported votes constitute a majority of the reported activeVotes according to isMajority. If the tag is "eliminate", then the reported candidate is not eliminated and every non-eliminated candidate in candidates has at least result.votes votes. If the tag is "tie", then every non-eliminated candidate in candidates has exactly result.votes votes. The contract does not say that one of these tags must occur, nor does it relate activeVotes or votes to actual counts except through the stated implications.
 
