@@ -1,0 +1,354 @@
+{
+  "file": "src/tally.ts",
+  "generated": "2026-12-18",
+  "assumesVerified": true,
+  "summary": {
+    "contracts": 20,
+    "confirmed": 20,
+    "disputed": 0,
+    "gaps": 0
+  },
+  "guarantees": [
+    {
+      "specId": "firstActiveChoice",
+      "function": "firstActiveChoice",
+      "requirement": "When it returns \"\", every entry in ranking is empty or eliminated; when it returns a non-empty string, that candidate is not eliminated and appears in ranking (earliest-preference order is not part of the proven contract).",
+      "spec": {
+        "signature": "firstActiveChoice(ranking: string[], eliminated: ReadonlySet<string>): string",
+        "requires": [],
+        "ensures": [
+          "\\result === \"\" ==> forall(i, 0 <= i && i < ranking.length ==> (eliminated.has(ranking[i]) || ranking[i] === \"\"))",
+          "\\result !== \"\" ==> !eliminated.has(\\result) && exists(i, 0 <= i && i < ranking.length && ranking[i] === \\result)"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Returns either the empty string or a string from the ranking array. If it returns the empty string, then every position in the ranking array is either eliminated or already the empty string. If it returns a non-empty string, that returned string is not eliminated and appears somewhere in the ranking array."
+    },
+    {
+      "specId": "countVotesFor",
+      "function": "countVotesFor",
+      "requirement": "A vote count between 0 and the total number of ballots (inclusive).",
+      "spec": {
+        "signature": "countVotesFor(ballots: Ballot[], eliminated: ReadonlySet<string>, candidate: string): number",
+        "requires": [],
+        "ensures": [
+          "0 <= \\result && \\result <= ballots.length"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Returns a number between 0 and the number of ballots, inclusive."
+    },
+    {
+      "specId": "countExhausted",
+      "function": "countExhausted",
+      "requirement": "An exhausted-ballot count between 0 and the total number of ballots (inclusive).",
+      "spec": {
+        "signature": "countExhausted(ballots: Ballot[], eliminated: ReadonlySet<string>): number",
+        "requires": [],
+        "ensures": [
+          "0 <= \\result && \\result <= ballots.length"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Returns a number between 0 and the number of ballots, inclusive."
+    },
+    {
+      "specId": "sumActiveVotes",
+      "function": "sumActiveVotes",
+      "requirement": "A non-negative total of active votes.",
+      "spec": {
+        "signature": "sumActiveVotes(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>): number",
+        "requires": [],
+        "ensures": [
+          "\\result >= 0"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Returns a nonnegative number."
+    },
+    {
+      "specId": "ballotConservation",
+      "function": "ballotConservation",
+      "requirement": "For distinct non-empty candidates covering every entry in every ballot's ranking, returns true and establishes that countExhausted plus sumActiveVotes equals the total number of ballots.",
+      "spec": {
+        "signature": "ballotConservation(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>): boolean",
+        "requires": [
+          "forall(i, 0 <= i && i < candidates.length ==> candidates[i] !== \"\")",
+          "forall(i, 0 <= i && i < candidates.length ==> forall(j, i < j && j < candidates.length ==> candidates[i] !== candidates[j]))",
+          "forall(b, 0 <= b && b < ballots.length ==> forall(k, 0 <= k && k < ballots[b].ranking.length ==> candidates.includes(ballots[b].ranking[k])))"
+        ],
+        "ensures": [
+          "\\result === (countExhausted(ballots, eliminated) + sumActiveVotes(candidates, ballots, eliminated) === ballots.length)",
+          "\\result"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Under the stated input assumptions, this function's boolean result is exactly whether the number of exhausted ballots plus the sum of active votes equals the number of ballots, and the contract also guarantees that the result is true. So, under the preconditions, countExhausted(ballots, eliminated) + sumActiveVotes(candidates, ballots, eliminated) === ballots.length holds."
+    },
+    {
+      "specId": "isMajority",
+      "function": "isMajority",
+      "requirement": "Returns true if and only if activeVotes is positive and votes is strictly greater than half of activeVotes (votes * 2 > activeVotes).",
+      "spec": {
+        "signature": "isMajority(votes: number, activeVotes: number): boolean",
+        "requires": [],
+        "ensures": [
+          "\\result === (activeVotes > 0 && votes * 2 > activeVotes)"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Returns exactly whether activeVotes is positive and votes*2 is greater than activeVotes."
+    },
+    {
+      "specId": "resolveVoterId",
+      "function": "resolveVoterId",
+      "requirement": "Returns claimedVoterId when authMode is \"open\" and verifiedEmail when authMode is \"email\".",
+      "spec": {
+        "signature": "resolveVoterId(authMode: AuthMode, claimedVoterId: string, verifiedEmail: string): string",
+        "requires": [],
+        "ensures": [
+          "authMode === \"open\" ==> \\result === claimedVoterId",
+          "authMode === \"email\" ==> \\result === verifiedEmail"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "If authMode is \"open\", the result must equal claimedVoterId. If authMode is \"email\", the result must equal verifiedEmail. The contract says nothing about the result for other authMode values, if any exist."
+    },
+    {
+      "specId": "canAcceptBallot",
+      "function": "canAcceptBallot",
+      "requirement": "Returns true if and only if the poll is open, voterId is non-empty, either authMode is \"open\" or verifiedEmail is non-empty and matches voterId, the ranking is non-empty, and every candidate in the ranking is in validCandidates.",
+      "spec": {
+        "signature": "canAcceptBallot(status: PollStatus, authMode: AuthMode, voterId: string, verifiedEmail: string, ranking: string[], validCandidates: ReadonlySet<string>): boolean",
+        "requires": [],
+        "ensures": [
+          "\\result === (status === \"open\" && voterId !== \"\" && (authMode === \"open\" || (verifiedEmail !== \"\" && voterId === verifiedEmail)) && ranking.length > 0 && forall(i, 0 <= i && i < ranking.length ==> validCandidates.has(ranking[i])))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Returns exactly whether all of the listed acceptance conditions hold at once: status is \"open\"; voterId is non-empty; either authMode is \"open\" or else verifiedEmail is non-empty and voterId equals verifiedEmail; ranking has positive length; and every ranking entry is in validCandidates."
+    },
+    {
+      "specId": "redactBallots",
+      "function": "redactBallots",
+      "requirement": "Given equal-length ballots, pairwise-distinct voterIds, pairwise-distinct opaqueIds disjoint from all voterIds, and hasDisplayName flags, returns a same-length ballot list with identical rankings where each email-mode ballot with a display name uses its opaqueId (so its original voterId appears nowhere in the output), all other ballots keep their original voterId, and output voterIds remain pairwise distinct.",
+      "spec": {
+        "signature": "redactBallots(authMode: AuthMode, ballots: Ballot[], opaqueIds: string[], hasDisplayName: boolean[]): Ballot[]",
+        "requires": [
+          "opaqueIds.length === ballots.length",
+          "hasDisplayName.length === ballots.length",
+          "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))",
+          "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> opaqueIds[i] !== opaqueIds[j]))",
+          "forall(i, 0 <= i && i < ballots.length ==> forall(j, 0 <= j && j < ballots.length ==> opaqueIds[i] !== ballots[j].voterId))"
+        ],
+        "ensures": [
+          "\\result.length === ballots.length",
+          "forall(i, 0 <= i && i < ballots.length ==> \\result[i].ranking === ballots[i].ranking)",
+          "forall(i, 0 <= i && i < ballots.length ==> ((authMode === \"email\" && hasDisplayName[i]) ==> \\result[i].voterId === opaqueIds[i]))",
+          "forall(i, 0 <= i && i < ballots.length ==> (!(authMode === \"email\" && hasDisplayName[i]) ==> \\result[i].voterId === ballots[i].voterId))",
+          "forall(i, 0 <= i && i < ballots.length ==> ((authMode === \"email\" && hasDisplayName[i]) ==> forall(j, 0 <= j && j < \\result.length ==> \\result[j].voterId !== ballots[i].voterId)))",
+          "forall(i, 0 <= i && i < \\result.length ==> forall(j, i < j && j < \\result.length ==> \\result[i].voterId !== \\result[j].voterId))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Produces an array of ballots of the same length as the input. Each output ballot keeps the same ranking as the corresponding input ballot. For each index i, if authMode is \"email\" and hasDisplayName[i] is true, then the output voterId at i is opaqueIds[i]; otherwise it remains the original ballots[i].voterId. For every i where authMode is \"email\" and hasDisplayName[i] is true, no output ballot has voterId equal to that original ballots[i].voterId. Also, all output voterIds are pairwise distinct."
+    },
+    {
+      "specId": "redactionPreservesCounts",
+      "function": "redactionPreservesCounts",
+      "requirement": "Given a redacted ballot list of the same length with identical rankings at every index, returns true and establishes that countVotesFor and countExhausted match the original ballots for the given candidate and eliminated set.",
+      "spec": {
+        "signature": "redactionPreservesCounts(ballots: Ballot[], redacted: Ballot[], eliminated: ReadonlySet<string>, candidate: string): boolean",
+        "requires": [
+          "redacted.length === ballots.length",
+          "forall(i, 0 <= i && i < ballots.length ==> redacted[i].ranking === ballots[i].ranking)"
+        ],
+        "ensures": [
+          "\\result === (countVotesFor(redacted, eliminated, candidate) === countVotesFor(ballots, eliminated, candidate) && countExhausted(redacted, eliminated) === countExhausted(ballots, eliminated))",
+          "\\result"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Assuming the redacted array has the same length as the original and preserves each ballot's ranking at the same index, this function's boolean result is exactly the claim that the vote count for the given candidate is unchanged and the exhausted-ballot count is unchanged, and the contract also guarantees that the result is true. So those two equalities hold under the preconditions."
+    },
+    {
+      "specId": "findVoterFrom",
+      "function": "findVoterFrom",
+      "requirement": "Starting at index idx (0 <= idx <= ballots.length), returns the smallest index at or after idx whose ballot has voterId, or -1 if no ballot from idx onward has that voterId.",
+      "spec": {
+        "signature": "findVoterFrom(ballots: Ballot[], voterId: string, idx: number): number",
+        "requires": [
+          "0 <= idx && idx <= ballots.length"
+        ],
+        "ensures": [
+          "\\result === -1 || (idx <= \\result && \\result < ballots.length)",
+          "\\result >= 0 ==> ballots[\\result].voterId === voterId",
+          "\\result >= 0 ==> forall(j, idx <= j && j < \\result ==> ballots[j].voterId !== voterId)",
+          "\\result === -1 ==> forall(j, idx <= j && j < ballots.length ==> ballots[j].voterId !== voterId)"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Search result from a starting index. The result is either -1 or an index between idx and ballots.length-1 inclusive. If the result is nonnegative, ballots[result].voterId equals the requested voterId, and no earlier position from idx up to result-1 has that voterId. If the result is -1, then no position from idx to the end has that voterId."
+    },
+    {
+      "specId": "findVoter",
+      "function": "findVoter",
+      "requirement": "Returns the smallest index in ballots whose voterId matches, or -1 if no ballot has that voterId.",
+      "spec": {
+        "signature": "findVoter(ballots: Ballot[], voterId: string): number",
+        "requires": [],
+        "ensures": [
+          "\\result === -1 || (0 <= \\result && \\result < ballots.length)",
+          "\\result >= 0 ==> ballots[\\result].voterId === voterId",
+          "\\result >= 0 ==> forall(j, 0 <= j && j < \\result ==> ballots[j].voterId !== voterId)",
+          "\\result === -1 ==> forall(j, 0 <= j && j < ballots.length ==> ballots[j].voterId !== voterId)"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Search result over the whole ballots array. The result is either -1 or an index within the array. If the result is nonnegative, ballots[result].voterId equals the requested voterId, and no earlier position has that voterId. If the result is -1, then no position in the array has that voterId."
+    },
+    {
+      "specId": "replaceBallotAt",
+      "function": "replaceBallotAt",
+      "requirement": "For a valid index idx in ballots, returns a same-length ballot list with updated at idx and every other entry unchanged.",
+      "spec": {
+        "signature": "replaceBallotAt(ballots: Ballot[], idx: number, updated: Ballot): Ballot[]",
+        "requires": [
+          "0 <= idx && idx < ballots.length"
+        ],
+        "ensures": [
+          "\\result.length === ballots.length",
+          "\\result[idx] === updated",
+          "forall(j, 0 <= j && j < ballots.length && j !== idx ==> \\result[j] === ballots[j])"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Returns an array of the same length as ballots, with position idx replaced by updated and every other position unchanged."
+    },
+    {
+      "specId": "upsertBallot",
+      "function": "upsertBallot",
+      "requirement": "Given a non-empty voterId and ballots with pairwise-distinct voterIds, preserves the list length if voterId already exists or increases it by 1 otherwise, includes a ballot with (voterId, ranking), and preserves voterId uniqueness (unchangedness of other voters' ballots is not part of the proven contract).",
+      "spec": {
+        "signature": "upsertBallot(ballots: Ballot[], voterId: string, ranking: string[]): Ballot[]",
+        "requires": [
+          "voterId !== \"\"",
+          "forall(i, 0 <= i && i < ballots.length ==> forall(j, i < j && j < ballots.length ==> ballots[i].voterId !== ballots[j].voterId))"
+        ],
+        "ensures": [
+          "findVoter(ballots, voterId) >= 0 ==> \\result.length === ballots.length",
+          "findVoter(ballots, voterId) === -1 ==> \\result.length === ballots.length + 1",
+          "exists(i, 0 <= i && i < \\result.length && \\result[i].voterId === voterId && \\result[i].ranking === ranking)",
+          "forall(i, 0 <= i && i < \\result.length ==> forall(j, i < j && j < \\result.length ==> \\result[i].voterId !== \\result[j].voterId))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Given a non-empty voterId and an input ballot array whose voterIds are pairwise distinct, the result has the same length if that voterId was already present, otherwise length one greater. The result contains at least one ballot whose voterId is the given voterId and whose ranking is the given ranking. The result's voterIds are pairwise distinct."
+    },
+    {
+      "specId": "findMajorityFrom",
+      "function": "findMajorityFrom",
+      "requirement": "Starting at index idx (0 <= idx <= candidates.length), returns the smallest index at or after idx of a non-eliminated candidate whose vote count is a majority of activeVotes, or -1 if none from idx onward qualifies.",
+      "spec": {
+        "signature": "findMajorityFrom(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>, activeVotes: number, idx: number): number",
+        "requires": [
+          "0 <= idx && idx <= candidates.length"
+        ],
+        "ensures": [
+          "\\result === -1 || (idx <= \\result && \\result < candidates.length)",
+          "\\result >= 0 ==> !eliminated.has(candidates[\\result]) && isMajority(countVotesFor(ballots, eliminated, candidates[\\result]), activeVotes)",
+          "\\result >= 0 ==> forall(j, idx <= j && j < \\result ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))",
+          "\\result === -1 ==> forall(j, idx <= j && j < candidates.length ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Searches candidates starting at idx. The result is either -1 or an index between idx and candidates.length-1. If the result is nonnegative, that candidate is not eliminated and has a majority according to isMajority(countVotesFor(...), activeVotes). Also, every earlier candidate position from idx up to result-1 is either eliminated or does not have a majority. If the result is -1, then every candidate from idx onward is either eliminated or does not have a majority."
+    },
+    {
+      "specId": "findMajorityWinner",
+      "function": "findMajorityWinner",
+      "requirement": "Returns the smallest index of a non-eliminated candidate whose vote count is a majority of activeVotes, or -1 if no active candidate has a majority.",
+      "spec": {
+        "signature": "findMajorityWinner(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>, activeVotes: number): number",
+        "requires": [],
+        "ensures": [
+          "\\result === -1 || (0 <= \\result && \\result < candidates.length)",
+          "\\result >= 0 ==> !eliminated.has(candidates[\\result]) && isMajority(countVotesFor(ballots, eliminated, candidates[\\result]), activeVotes)",
+          "\\result >= 0 ==> forall(j, 0 <= j && j < \\result ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))",
+          "\\result === -1 ==> forall(j, 0 <= j && j < candidates.length ==> (eliminated.has(candidates[j]) || !isMajority(countVotesFor(ballots, eliminated, candidates[j]), activeVotes)))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Searches the whole candidates array. The result is either -1 or an index within the array. If the result is nonnegative, that candidate is not eliminated and has a majority according to isMajority(countVotesFor(...), activeVotes). Also, every earlier candidate position is either eliminated or does not have a majority. If the result is -1, then every candidate is either eliminated or does not have a majority."
+    },
+    {
+      "specId": "findLowestFrom",
+      "function": "findLowestFrom",
+      "requirement": "Starting at index idx (0 <= idx <= candidates.length), returns the smallest index at or after idx of a non-eliminated candidate attaining the minimum vote count among active candidates from idx onward, or -1 if all candidates from idx onward are eliminated.",
+      "spec": {
+        "signature": "findLowestFrom(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>, idx: number): number",
+        "requires": [
+          "0 <= idx && idx <= candidates.length"
+        ],
+        "ensures": [
+          "\\result === -1 || (idx <= \\result && \\result < candidates.length)",
+          "\\result >= 0 ==> !eliminated.has(candidates[\\result])",
+          "\\result >= 0 ==> forall(j, idx <= j && j < candidates.length ==> (eliminated.has(candidates[j]) || countVotesFor(ballots, eliminated, candidates[\\result]) <= countVotesFor(ballots, eliminated, candidates[j])))",
+          "\\result >= 0 ==> forall(j, idx <= j && j < \\result ==> (eliminated.has(candidates[j]) || countVotesFor(ballots, eliminated, candidates[\\result]) < countVotesFor(ballots, eliminated, candidates[j])))",
+          "\\result === -1 ==> forall(j, idx <= j && j < candidates.length ==> eliminated.has(candidates[j]))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Searches candidates starting at idx for a lowest-vote non-eliminated candidate. The result is either -1 or an index between idx and candidates.length-1. If the result is nonnegative, that candidate is not eliminated. Its vote count is less than or equal to the vote count of every non-eliminated candidate from idx onward. In addition, every earlier non-eliminated candidate between idx and result-1 has strictly more votes than the returned candidate. If the result is -1, then every candidate from idx onward is eliminated."
+    },
+    {
+      "specId": "findLowestActive",
+      "function": "findLowestActive",
+      "requirement": "Returns the smallest index of a non-eliminated candidate attaining the minimum vote count among all active candidates, or -1 if every candidate is eliminated.",
+      "spec": {
+        "signature": "findLowestActive(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>): number",
+        "requires": [],
+        "ensures": [
+          "\\result === -1 || (0 <= \\result && \\result < candidates.length)",
+          "\\result >= 0 ==> !eliminated.has(candidates[\\result])",
+          "\\result >= 0 ==> forall(j, 0 <= j && j < candidates.length ==> (eliminated.has(candidates[j]) || countVotesFor(ballots, eliminated, candidates[\\result]) <= countVotesFor(ballots, eliminated, candidates[j])))",
+          "\\result >= 0 ==> forall(j, 0 <= j && j < \\result ==> (eliminated.has(candidates[j]) || countVotesFor(ballots, eliminated, candidates[\\result]) < countVotesFor(ballots, eliminated, candidates[j])))",
+          "\\result === -1 ==> forall(j, 0 <= j && j < candidates.length ==> eliminated.has(candidates[j]))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Searches the whole candidates array for a lowest-vote non-eliminated candidate. The result is either -1 or an index within the array. If the result is nonnegative, that candidate is not eliminated. Its vote count is less than or equal to the vote count of every non-eliminated candidate in the array. In addition, every earlier non-eliminated candidate has strictly more votes than the returned candidate. If the result is -1, then every candidate is eliminated."
+    },
+    {
+      "specId": "allActiveEqual",
+      "function": "allActiveEqual",
+      "requirement": "Returns true if and only if every non-eliminated candidate has vote count equal to targetVotes.",
+      "spec": {
+        "signature": "allActiveEqual(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>, targetVotes: number): boolean",
+        "requires": [],
+        "ensures": [
+          "\\result === forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) === targetVotes))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Returns exactly whether every candidate is either eliminated or has vote count equal to targetVotes."
+    },
+    {
+      "specId": "tallyRound",
+      "function": "tallyRound",
+      "requirement": "On a \"winner\" outcome, the returned candidate is not eliminated and its reported votes form a majority of its reported activeVotes; on \"eliminate\", the candidate is not eliminated and every active candidate has at least the reported votes; on \"tie\", every active candidate has vote count equal to the reported votes (\"empty\" outcomes and exact vote-field bindings are not part of the proven contract).",
+      "spec": {
+        "signature": "tallyRound(candidates: string[], ballots: Ballot[], eliminated: ReadonlySet<string>): RoundOutcome",
+        "requires": [],
+        "ensures": [
+          "\\result.tag === \"winner\" ==> (!eliminated.has(\\result.candidate) && isMajority(\\result.votes, \\result.activeVotes))",
+          "\\result.tag === \"eliminate\" ==> (!eliminated.has(\\result.candidate) && forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) >= \\result.votes)))",
+          "\\result.tag === \"tie\" ==> forall(i, 0 <= i && i < candidates.length ==> (eliminated.has(candidates[i]) || countVotesFor(ballots, eliminated, candidates[i]) === \\result.votes))"
+        ]
+      },
+      "status": "confirmed",
+      "backTranslation": "Constrains the returned RoundOutcome by tag. If the tag is \"winner\", then the returned candidate is not eliminated and the returned votes and activeVotes satisfy isMajority. If the tag is \"eliminate\", then the returned candidate is not eliminated and every non-eliminated candidate in candidates has vote count at least result.votes. If the tag is \"tie\", then every non-eliminated candidate in candidates has vote count exactly result.votes. The contract does not state that one of these tags must occur, nor does it relate result.candidate or result.votes to candidates except through these implications."
+    }
+  ],
+  "gaps": []
+}
