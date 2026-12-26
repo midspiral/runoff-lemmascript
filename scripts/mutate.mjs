@@ -17,6 +17,7 @@ execFileSync(
     "--max-samples=200",
     "--max-steps=25",
     "--seed=0x42",
+    "--explain",
   ],
   { stdio: "inherit", env: { ...process.env, LEMMASCRIPT: resolveLsRoot() } },
 );

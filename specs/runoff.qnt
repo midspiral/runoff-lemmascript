@@ -380,9 +380,9 @@ module runoff {
   action step = any {
     { nondet v = VOTERS.oneOf(); verifyVoter(v) },
     {
-      nondet v = VOTERS.oneOf()
+      nondet v = VOTERS.union(Set("")).oneOf()
       nondet ve = verifiedVoters.union(Set("")).oneOf()
-      nondet r = RANKINGS.oneOf()
+      nondet r = RANKINGS.union(Set([], ["unknown"])).oneOf()
       submitVote(v, ve, r)
     },
     closePoll,
@@ -433,6 +433,10 @@ module runoff {
   // 8. All LemmaScript contract postconditions held on every step
   val ContractsInv = contractsOk
 
+  // 9. Every stored ballot contains at least one choice
+  val NonemptyRankingsInv =
+    ballots.indices().forall(i => ballots[i].ranking.length() > 0)
+
   val RunoffSafety =
     OneVoterOneBallotInv and
     BallotConservationInv and
@@ -441,7 +445,8 @@ module runoff {
     AuthModeImmutableInv and
     VerifiedBallotsOnlyInv and
     NoImpersonationInv and
-    ContractsInv
+    ContractsInv and
+    NonemptyRankingsInv
 
   // ── Non-Vacuity Witnesses ────────────────────────────────────
 
