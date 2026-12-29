@@ -133,6 +133,8 @@ module runoff {
           val nextBallots =
             if (idx >= 0) ballots.replaceAt(idx, entry)
             else ballots.append(entry)
+          // Constant lambda is exact here: every `findVoter` call in `upsertBallot_ensures`
+          // queries this exact `(ballots, voter)` pair, for which `idx` was drawn from `findVoter_valid`.
           val upsertOk = upsertBallot_requires(ballots, voter, ranking) and
                          upsertBallot_ensures((_bs, _who) => idx, ballots, voter, ranking, nextBallots)
           val badAuth = authMode == "email" and (verifiedEmail == "" or verifiedEmail != voter)
@@ -578,6 +580,8 @@ module runoff_exhaustive {
           val nextBallots =
             if (idx >= 0) ballots.replaceAt(idx, entry)
             else ballots.append(entry)
+          // Constant lambda is exact here: every `findVoter` call in `upsertBallot_ensures`
+          // queries this exact `(ballots, voter)` pair, for which `idx` was drawn from `findVoter_valid`.
           val upsertOk = upsertBallot_requires(ballots, voter, ranking) and
                          upsertBallot_ensures((_bs, _who) => idx, ballots, voter, ranking, nextBallots)
           val badAuth = authMode == "email" and (verifiedEmail == "" or verifiedEmail != voter)
