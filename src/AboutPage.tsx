@@ -77,19 +77,19 @@ const ARTIFACT_LINKS = [
 
 export default function AboutPage({ hasReturnPoll, onBack, onOpenHelp }: AboutPageProps) {
   return (
-    <div className="help-page">
+    <main className="help-page">
       <div className="help-top">
         <button type="button" className="btn btn-sm" onClick={onBack}>
           ← {hasReturnPoll ? "Back to poll" : "Back to home"}
         </button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onOpenHelp}>
-          ? How Instant-Runoff Voting works
+          Explore a sample vote →
         </button>
       </div>
 
-      <section className="hero help-hero">
+      <section className="help-hero">
         <div className="outcome-kicker">About Runoff</div>
-        <h1>Verified ranked-choice polls, from proof to browser.</h1>
+        <h1>How Runoff verifies the count</h1>
         <p>
           Runoff is a live Instant-Runoff Voting group poll app running on a single{" "}
           <strong>Cloudflare Worker + SQLite Durable Object</strong>. Its counting rules, protocol
@@ -126,7 +126,7 @@ export default function AboutPage({ hasReturnPoll, onBack, onOpenHelp }: AboutPa
 
       {/* 1. Core Tools & Source Repository */}
       <section className="card help-section" style={{ marginTop: 0 }}>
-        <h2>Built with &amp; source code</h2>
+        <h2>Tools and source code</h2>
         <p className="help-lead">
           Explore the verification toolchain behind Runoff and inspect the open-source repository.
         </p>
@@ -251,6 +251,6 @@ export default function AboutPage({ hasReturnPoll, onBack, onOpenHelp }: AboutPa
           ))}
         </div>
       </section>
-    </div>
+    </main>
   );
 }

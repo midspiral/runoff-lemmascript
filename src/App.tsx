@@ -1,4 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  CircleHelp,
+  History,
+  Link2,
+  LockKeyhole,
+  LockKeyholeOpen,
+  Play,
+  Plus,
+  Settings2,
+  ShieldCheck,
+  Users,
+  X,
+} from "lucide-react";
+import CreatePoll from "./CreatePoll.js";
+import Dropdown from "./Dropdown.js";
+import mark from "./mark.svg";
 import AboutPage from "./AboutPage.js";
 import { computeFullRunoff, getBallotLabel, pollAuthMode, type PollData } from "./engine.js";
 import HelpPage from "./HelpPage.js";
@@ -9,8 +28,10 @@ import {
   requestEmailOtp,
   verifyEmailOtp,
 } from "./remoteStore.js";
-import { BallotPillChain, BallotPillLegend, RoundCard } from "./RoundVisuals.js";
-import { inspectBallotInRound, majorityThreshold, ordinal } from "./runoffExplain.js";
+import Ranking from "./Ranking.js";
+import Results from "./Results.js";
+import { BallotPillChain, BallotPillLegend } from "./RoundVisuals.js";
+import { inspectBallotInRound, ordinal } from "./runoffExplain.js";
 import {
   createLocalPoll,
   getSavedRecentPolls,
@@ -24,52 +45,6 @@ import {
   type SavedPollMeta,
   type ViewerInfo,
 } from "./store.js";
-
-const MAX_CHOICES = 20;
-
-const TEMPLATES = [
-  {
-    label: "Team dinner",
-    question: "Where should we go for Friday dinner?",
-    candidates: ["Ramen", "Tacos", "Sushi", "Wood-Fired Pizza"],
-  },
-  {
-    label: "Workshop topic",
-    question: "Which topic for next week's deep-dive?",
-    candidates: ["Formal Methods", "CRDT Sync", "Distributed Queues", "Compiler Passes"],
-  },
-  {
-    label: "Book club",
-    question: "Next reading group book?",
-    candidates: [
-      "Designing Data-Intensive Apps",
-      "Crafting Interpreters",
-      "Types and Programming Languages",
-    ],
-  },
-];
-
-const INITIAL_OPTIONS = ["", "", ""];
-
-function cleanChoices(rawOptions: string[]): string[] {
-  const cleaned: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of rawOptions) {
-    const c = raw.trim();
-    if (c && !seen.has(c)) {
-      seen.add(c);
-      cleaned.push(c);
-    }
-  }
-  return cleaned;
-}
-
-function parsePastedChoices(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map(line => line.trim().replace(/^(?:[-*•–—]|\d+[.)])\s+/, "").trim())
-    .filter(Boolean);
-}
 
 const DEMO_BALLOTS: Array<{ voterId: string; ranking: string[] }> = [
   { voterId: "Alice", ranking: ["Ramen", "Wood-Fired Pizza", "Tacos"] },
@@ -136,16 +111,6 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => parseHash());
   const [recent, setRecent] = useState<SavedPollMeta[]>(() => getSavedRecentPolls());
 
-  // Create form state
-  const [question, setQuestion] = useState("");
-  const [options, setOptions] = useState<string[]>(INITIAL_OPTIONS);
-  const [requireEmail, setRequireEmail] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const questionInputRef = useRef<HTMLInputElement | null>(null);
-  const optionInputRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const pendingFocusOptionRef = useRef<number | null>(null);
-
   // Active poll room state
   const storeRef = useRef<PollStore | null>(null);
   const loadedVoterRef = useRef<string | null>(null);
@@ -176,28 +141,14 @@ export default function App() {
   const [inspectedRoundIdx, setInspectedRoundIdx] = useState<number | null>(null);
   const [showAllRounds, setShowAllRounds] = useState(false);
 
-  // Drag-and-drop state for ranking list
-  const [dragIdx, setDragIdx] = useState<number | null>(null);
-  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-
   useEffect(() => {
-    const onHash = () => setRoute(parseHash());
+    const onHash = () => {
+      setRoute(parseHash());
+      window.scrollTo(0, 0);
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-
-  useEffect(() => {
-    const idx = pendingFocusOptionRef.current;
-    if (idx !== null) {
-      pendingFocusOptionRef.current = null;
-      const el = optionInputRefs.current[idx];
-      if (el) {
-        el.focus();
-        const len = el.value.length;
-        el.setSelectionRange(len, len);
-      }
-    }
-  }, [options]);
 
   // Connect store when entering a poll room
   useEffect(() => {
@@ -213,6 +164,7 @@ export default function App() {
     setOtpCode("");
     setOtpDevCode(null);
     setOtpError(null);
+    setCopiedWhich(null);
     setShowShareGuide(true);
     setInspectedRoundIdx(null);
     setShowAllRounds(false);
@@ -304,7 +256,7 @@ export default function App() {
     }
 
     const existing = trimmedName
-      ? poll.ballots.find(b => b.voterId === trimmedName) ?? null
+      ? (poll.ballots.find(b => b.voterId === trimmedName) ?? null)
       : null;
 
     if (existing) {
@@ -367,26 +319,9 @@ export default function App() {
     return rankingChanged;
   }, [existingBallot, ranking, isEmailPoll, displayName, viewer]);
 
-  const cleanedChoices = useMemo(() => cleanChoices(options), [options]);
-  const nonEmptyCount = useMemo(
-    () => options.reduce((n, o) => n + (o.trim() ? 1 : 0), 0),
-    [options],
-  );
-  const duplicateChoiceCount = nonEmptyCount - cleanedChoices.length;
-  const canCreate = question.trim().length > 0 && cleanedChoices.length >= 2 && !creating;
-  const hasDraftInput = question.trim().length > 0 || nonEmptyCount > 0;
-
-  const submitCreatePoll = async () => {
-    const q = question.trim();
-    const cleaned = cleanChoices(options);
-    if (!q || cleaned.length < 2) {
-      setCreateError("Enter a question and at least 2 distinct choices.");
-      return;
-    }
-    setCreateError(null);
-    setCreating(true);
+  const handleCreate = async (question: string, choices: string[], requireEmail: boolean) => {
     try {
-      const created = await createRemotePoll(q, cleaned, requireEmail ? "email" : "open");
+      const created = await createRemotePoll(question, choices, requireEmail ? "email" : "open");
       rememberPoll({
         code: created.code,
         question: created.poll.question,
@@ -395,154 +330,22 @@ export default function App() {
         openedAt: Date.now(),
       });
       setRecent(getSavedRecentPolls());
-      setRanking([]);
-      setQuestion("");
-      setOptions(INITIAL_OPTIONS);
       navigateTo({ code: created.code, manage: created.creatorToken, local: false, view: null });
     } catch (err) {
-      if (requireEmail) {
-        setCreateError(
-          err instanceof Error
-            ? err.message
-            : "Email-verified polls require the live server.",
-        );
-      } else {
-        // Fallback gracefully to LocalPollStore when running without Worker backend
-        const local = createLocalPoll(q, cleaned);
-        setRanking([]);
-        setQuestion("");
-        setOptions(INITIAL_OPTIONS);
-        navigateTo({ code: local.code, manage: local.creatorToken, local: true, view: null });
-      }
-    } finally {
-      setCreating(false);
+      if (requireEmail) throw err;
+      // Keep open polls usable without the Worker.
+      const local = createLocalPoll(question, choices);
+      navigateTo({ code: local.code, manage: local.creatorToken, local: true, view: null });
     }
-  };
-
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    void submitCreatePoll();
-  };
-
-  const updateOption = (idx: number, value: string) => {
-    setCreateError(null);
-    setOptions(prev => {
-      const next = [...prev];
-      next[idx] = value;
-      // Auto-append a fresh blank row as soon as the last row gets text
-      if (idx === next.length - 1 && value.trim().length > 0 && next.length < MAX_CHOICES) {
-        next.push("");
-      }
-      return next;
-    });
-  };
-
-  const removeOption = (idx: number, focusPrev = false) => {
-    setOptions(prev => {
-      if (prev.length <= 2) {
-        const next = [...prev];
-        next[idx] = "";
-        return next;
-      }
-      const next = prev.filter((_, i) => i !== idx);
-      if (focusPrev) {
-        pendingFocusOptionRef.current = Math.max(0, idx - 1);
-      }
-      return next;
-    });
-  };
-
-  const handleOptionKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-      e.preventDefault();
-      if (canCreate) void submitCreatePoll();
-      return;
-    }
-    if (e.key === "Enter") {
-      e.preventDefault();
-      const val = options[idx].trim();
-      if (idx < options.length - 1) {
-        optionInputRefs.current[idx + 1]?.focus();
-      } else if (val.length > 0 && options.length < MAX_CHOICES) {
-        pendingFocusOptionRef.current = idx + 1;
-        setOptions(prev => [...prev, ""]);
-      } else if (val.length === 0 && canCreate) {
-        void submitCreatePoll();
-      }
-      return;
-    }
-    if (e.key === "Backspace" && options[idx] === "" && idx > 0 && options.length > 2) {
-      e.preventDefault();
-      removeOption(idx, true);
-      return;
-    }
-    if (e.key === "ArrowDown" && idx < options.length - 1) {
-      e.preventDefault();
-      optionInputRefs.current[idx + 1]?.focus();
-      return;
-    }
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (idx > 0) {
-        optionInputRefs.current[idx - 1]?.focus();
-      } else {
-        questionInputRef.current?.focus();
-      }
-    }
-  };
-
-  const handleOptionPaste = (idx: number, e: React.ClipboardEvent<HTMLInputElement>) => {
-    const raw = e.clipboardData.getData("text");
-    if (!raw.includes("\n")) return;
-    const lines = parsePastedChoices(raw);
-    if (lines.length <= 1) return;
-    e.preventDefault();
-    setCreateError(null);
-    setOptions(prev => {
-      const before = prev.slice(0, idx);
-      const after = prev.slice(idx + 1).filter(s => s.trim().length > 0);
-      const existing = new Set([...before, ...after].map(s => s.trim()).filter(Boolean));
-      const inserted: string[] = [];
-      for (const line of lines) {
-        const clipped = line.slice(0, 80);
-        if (!existing.has(clipped)) {
-          existing.add(clipped);
-          inserted.push(clipped);
-        }
-      }
-      const merged = [...before, ...inserted, ...after].slice(0, MAX_CHOICES);
-      while (merged.length < 2) merged.push("");
-      if (merged.length < MAX_CHOICES && merged[merged.length - 1].trim().length > 0) {
-        merged.push("");
-      }
-      pendingFocusOptionRef.current = Math.min(
-        before.length + inserted.length,
-        merged.length - 1,
-      );
-      return merged;
-    });
-  };
-
-  const applyTemplate = (t: (typeof TEMPLATES)[number]) => {
-    setCreateError(null);
-    setQuestion(t.question);
-    const next = [...t.candidates];
-    if (next.length < MAX_CHOICES) next.push("");
-    setOptions(next);
-  };
-
-  const clearCreateForm = () => {
-    setCreateError(null);
-    setQuestion("");
-    setOptions(INITIAL_OPTIONS);
-    questionInputRef.current?.focus();
   };
 
   const handleTryDemo = async () => {
-    const demo = createLocalPoll(
-      "Where should we go for Friday dinner? (Interactive Demo)",
-      ["Ramen", "Tacos", "Sushi", "Wood-Fired Pizza"],
-    );
+    const demo = createLocalPoll("Where should we go for Friday dinner?", [
+      "Ramen",
+      "Tacos",
+      "Sushi",
+      "Wood-Fired Pizza",
+    ]);
     const store = new LocalPollStore(demo.code);
     for (const b of DEMO_BALLOTS) {
       await store.submitVote(b.voterId, b.ranking);
@@ -649,9 +452,7 @@ export default function App() {
         const shownAs = cleanDisplay || viewer.email;
         setVoteFeedback({
           kind: "ok",
-          text: alreadyVoted
-            ? `Updated your verified ballot (shown as ${shownAs}; total ballots unchanged).`
-            : `Recorded verified ballot (shown as ${shownAs}).`,
+          text: alreadyVoted ? `Updated your ballot as ${shownAs}.` : `Ballot saved as ${shownAs}.`,
         });
       } else {
         setVoteFeedback({
@@ -674,12 +475,13 @@ export default function App() {
       loadedVoterRef.current = who;
       setVoteFeedback({
         kind: "ok",
-        text: alreadyVoted
-          ? `Updated ${who}'s ballot in place (total ballots unchanged).`
-          : `Added new ballot for ${who}.`,
+        text: alreadyVoted ? `Updated ${who}'s ballot.` : `Ballot saved for ${who}.`,
       });
     } else {
-      setVoteFeedback({ kind: "error", text: result.error || "Ballot rejected — voting is closed." });
+      setVoteFeedback({
+        kind: "error",
+        text: result.error || "Ballot rejected — voting is closed.",
+      });
     }
   };
 
@@ -709,6 +511,12 @@ export default function App() {
     nameInputRef.current?.focus();
   };
 
+  useEffect(() => {
+    if (!copiedWhich) return;
+    const timer = window.setTimeout(() => setCopiedWhich(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copiedWhich]);
+
   const copyShareLink = useCallback(
     async (kind: "vote" | "manage") => {
       if (!route.code) return;
@@ -720,7 +528,6 @@ export default function App() {
       try {
         await navigator.clipboard.writeText(url);
         setCopiedWhich(kind);
-        setTimeout(() => setCopiedWhich(null), 1800);
       } catch {
         window.prompt("Copy link:", url);
       }
@@ -728,30 +535,8 @@ export default function App() {
     [route.code, route.local, creatorToken],
   );
 
-  const moveRank = (idx: number, dir: -1 | 1) => {
-    const next = idx + dir;
-    if (next < 0 || next >= ranking.length) return;
-    const copy = [...ranking];
-    [copy[idx], copy[next]] = [copy[next], copy[idx]];
-    setRanking(copy);
-  };
-
-  const handleDropRank = (targetIdx: number) => {
-    if (dragIdx === null || dragIdx === targetIdx) {
-      setDragIdx(null);
-      setDragOverIdx(null);
-      return;
-    }
-    const copy = [...ranking];
-    const [moved] = copy.splice(dragIdx, 1);
-    copy.splice(targetIdx, 0, moved);
-    setRanking(copy);
-    setDragIdx(null);
-    setDragOverIdx(null);
-  };
-
-  const unranked = poll ? poll.candidates.filter(c => !ranking.includes(c)) : [];
   const hasVoted = Boolean(existingBallot);
+  const goHome = () => navigateTo({ code: null, manage: null, local: false, view: null });
   const openHelp = () => navigateTo({ ...route, view: "help" });
   const openAbout = () => navigateTo({ ...route, view: "about" });
   const closeSubView = () => navigateTo({ ...route, view: null });
@@ -759,79 +544,65 @@ export default function App() {
   return (
     <div className="page">
       <header className="header">
-        <button
-          className="brand-btn"
-          onClick={() => navigateTo({ code: null, manage: null, local: false, view: null })}
-        >
-          <span className="brand-icon" aria-hidden="true">
-            1→2
-          </span>
-          <div>
-            <div className="brand-title">Runoff</div>
-            <div className="brand-tag">Verified Ranked-Choice Group Polls</div>
-          </div>
+        <button type="button" className="brand-btn" onClick={goHome} aria-label="Runoff home">
+          <img src={mark} alt="" width="42" height="40" /> Runoff
         </button>
 
-        <div className="header-actions">
-          {route.code && poll && !route.view && (
-            <>
-              <span className={`pill ${poll.status === "open" ? "pill-open" : "pill-closed"}`}>
-                {poll.status.toUpperCase()}
-              </span>
-              <span className="pill pill-sync">
-                {conn === "synced" ? "Live Sync" : conn === "local" ? "Local Mode" : conn}
-              </span>
-              <button
-                className="btn btn-sm"
-                title="Share this link with voters so they can cast or update ballots"
-                onClick={() => void copyShareLink("vote")}
-              >
-                {copiedWhich === "vote" ? "Copied Vote Link!" : "Share Vote Link"}
-              </button>
-              {creatorToken && (
-                <>
-                  <button
-                    className="btn btn-sm"
-                    title="Private management link — keep secret; allows closing or reopening the poll"
-                    onClick={() => void copyShareLink("manage")}
-                  >
-                    {copiedWhich === "manage" ? "Copied Creator Link!" : "Creator Link"}
-                  </button>
-                  <button
-                    className={`btn btn-sm ${poll.status === "open" ? "btn-danger" : "btn-win"}`}
-                    onClick={() => void handleToggleStatus()}
-                  >
-                    {poll.status === "open" ? "Close Poll" : "Reopen Poll"}
-                  </button>
-                </>
-              )}
-            </>
+        <nav className="header-actions" aria-label="Main">
+          {recent.length > 0 && (
+            <Dropdown label="Recent polls" icon={<History size={17} />} className="recent-menu">
+              <div className="menu-heading">Recent polls on this browser</div>
+              {recent.map(r => (
+                <button
+                  key={r.code}
+                  type="button"
+                  onClick={() =>
+                    navigateTo({
+                      code: r.code,
+                      manage: r.creatorToken ?? null,
+                      local: r.mode === "local",
+                      view: null,
+                    })
+                  }
+                >
+                  <span>
+                    {r.question}
+                    <span className="recent-meta">
+                      #{r.code} · {r.mode === "local" ? "Local" : "Shared"}
+                      {r.creatorToken ? " · Creator" : ""}
+                    </span>
+                  </span>
+                  <ArrowRight size={16} />
+                </button>
+              ))}
+            </Dropdown>
           )}
-
           <button
-            type="button"
-            className={`btn btn-sm ${route.view === "help" ? "btn-primary" : "btn-ghost"}`}
-            onClick={route.view === "help" ? closeSubView : openHelp}
+            className="help-link"
+            aria-label="How it works"
+            onClick={openHelp}
+            aria-current={route.view === "help" ? "page" : undefined}
           >
-            {route.view === "help"
-              ? route.code
-                ? "← Back to Poll"
-                : "← Back Home"
-              : "? How it works"}
+            <CircleHelp size={20} />
+            <span>How it works</span>
           </button>
-
           <button
-            type="button"
-            className={`btn btn-sm ${route.view === "about" ? "btn-primary" : "btn-ghost"}`}
-            onClick={route.view === "about" ? closeSubView : openAbout}
+            className="about-link"
+            onClick={openAbout}
+            aria-current={route.view === "about" ? "page" : undefined}
           >
-            {route.view === "about"
-              ? route.code
-                ? "← Back to Poll"
-                : "← Back Home"
-              : "About"}
+            About
           </button>
-        </div>
+          {route.code || route.view ? (
+            <button className="nav-cta" onClick={goHome}>
+              <Plus size={17} /> New poll
+            </button>
+          ) : (
+            <button className="nav-cta" onClick={() => void handleTryDemo()}>
+              <Play size={14} fill="currentColor" /> Try demo
+            </button>
+          )}
+        </nav>
       </header>
 
       {/* ── Dedicated Help / Walkthrough Page ── */}
@@ -852,224 +623,14 @@ export default function App() {
         />
       )}
 
-      {/* ── Home: Create a Poll ── */}
-      {!route.view && !route.code && (
-        <main className="create-shell">
-          <section className="hero hero-compact">
-            <h1>Pick the option your group actually agrees on.</h1>
-          </section>
-
-          <section className="card create-card">
-            <form onSubmit={handleCreate}>
-              <div className="field">
-                <div className="field-label-row">
-                  <label htmlFor="poll-question">Question</label>
-                  {hasDraftInput && (
-                    <button
-                      type="button"
-                      className="link-btn link-muted"
-                      onClick={clearCreateForm}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                <input
-                  ref={questionInputRef}
-                  id="poll-question"
-                  className="text-input text-input-lg"
-                  autoFocus
-                  enterKeyHint="next"
-                  maxLength={160}
-                  value={question}
-                  onChange={e => {
-                    setQuestion(e.target.value);
-                    setCreateError(null);
-                  }}
-                  onKeyDown={e => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                      e.preventDefault();
-                      if (canCreate) void submitCreatePoll();
-                    } else if (e.key === "Enter" || e.key === "ArrowDown") {
-                      e.preventDefault();
-                      optionInputRefs.current[0]?.focus();
-                    }
-                  }}
-                  placeholder="Where should we go for Friday dinner?"
-                />
-              </div>
-
-              <div className="field">
-                <div className="field-label-row">
-                  <label>Choices</label>
-                  <span className="field-meta">
-                    {cleanedChoices.length > 0
-                      ? `${cleanedChoices.length} ready${
-                          duplicateChoiceCount > 0
-                            ? ` · ${duplicateChoiceCount} duplicate ignored`
-                            : ""
-                        }`
-                      : "At least 2"}
-                  </span>
-                </div>
-                <div className="option-stack">
-                  {options.map((opt, idx) => {
-                    const isTrailingBlank =
-                      idx === options.length - 1 && opt === "" && options.length > 2;
-                    const showRemove = options.length > 2 && !isTrailingBlank;
-                    return (
-                      <div key={idx} className="option-row">
-                        <span className="option-idx" aria-hidden="true">
-                          {idx + 1}
-                        </span>
-                        <input
-                          ref={el => {
-                            optionInputRefs.current[idx] = el;
-                          }}
-                          className="text-input"
-                          enterKeyHint={isTrailingBlank && canCreate ? "done" : "next"}
-                          maxLength={80}
-                          value={opt}
-                          placeholder={
-                            isTrailingBlank ? "Add another choice…" : `Option ${idx + 1}`
-                          }
-                          onChange={e => updateOption(idx, e.target.value)}
-                          onKeyDown={e => handleOptionKeyDown(idx, e)}
-                          onPaste={e => handleOptionPaste(idx, e)}
-                        />
-                        {showRemove && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ghost option-remove"
-                            aria-label={`Remove option ${idx + 1}`}
-                            tabIndex={-1}
-                            onClick={() => removeOption(idx)}
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <p className="field-hint">
-                  Press <code>Enter</code> for next · Paste a list to fill all
-                </p>
-              </div>
-
-              <div className="field">
-                <label>Who can vote</label>
-                <div className="mode-seg" role="radiogroup" aria-label="Voting access mode">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={!requireEmail}
-                    className={`mode-seg-btn ${!requireEmail ? "is-active" : ""}`}
-                    onClick={() => {
-                      setRequireEmail(false);
-                      setCreateError(null);
-                    }}
-                  >
-                    Open
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={requireEmail}
-                    className={`mode-seg-btn ${requireEmail ? "is-active" : ""}`}
-                    onClick={() => {
-                      setRequireEmail(true);
-                      setCreateError(null);
-                    }}
-                  >
-                    Email verified
-                  </button>
-                </div>
-                <p className="field-hint">
-                  {requireEmail
-                    ? "1 ballot per verified email (6-digit code), with an optional private display name."
-                    : "Anyone with the link votes by name — no sign-in required."}
-                </p>
-              </div>
-
-              {createError && <div className="notice notice-closed">{createError}</div>}
-
-              <button
-                type="submit"
-                className="btn btn-primary btn-create"
-                disabled={!canCreate}
-              >
-                {creating
-                  ? "Creating poll…"
-                  : cleanedChoices.length >= 2
-                    ? `Create poll · ${cleanedChoices.length} choices`
-                    : "Create poll"}
-              </button>
-            </form>
-          </section>
-
-          <div className="create-subbar">
-            <span className="create-subbar-label">Try an example:</span>
-            {TEMPLATES.map((t, i) => (
-              <span key={t.label} className="create-subbar-item">
-                {i > 0 && <span aria-hidden="true">·</span>}
-                <button
-                  type="button"
-                  className="link-btn link-muted"
-                  onClick={() => applyTemplate(t)}
-                >
-                  {t.label}
-                </button>
-              </span>
-            ))}
-            <span className="create-subbar-sep" aria-hidden="true">
-              |
-            </span>
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => void handleTryDemo()}
-            >
-              Launch 6-voter demo →
-            </button>
-          </div>
-
-          {recent.length > 0 && (
-            <section className="card recent-card">
-              <h2>Recent Polls</h2>
-              <div className="recent-list">
-                {recent.map(r => (
-                  <button
-                    key={r.code}
-                    className="recent-item"
-                    onClick={() =>
-                      navigateTo({
-                        code: r.code,
-                        manage: r.creatorToken ?? null,
-                        local: r.mode === "local",
-                        view: null,
-                      })
-                    }
-                  >
-                    <div>
-                      <div className="recent-q">{r.question}</div>
-                      <div className="recent-meta">
-                        #{r.code} · {r.mode === "remote" ? "synced" : "local"}
-                        {r.creatorToken ? " · creator" : ""}
-                      </div>
-                    </div>
-                    <span className="recent-meta">Open →</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-        </main>
-      )}
+      {/* Keep the draft while looking at the guide or trying the demo. */}
+      <Activity mode={!route.view && !route.code ? "visible" : "hidden"}>
+        <CreatePoll onCreate={handleCreate} />
+      </Activity>
 
       {/* ── Live Poll Room ── */}
       {!route.view && route.code && !poll && (
-        <section className="card" style={{ marginTop: 24 }}>
+        <section className="card" style={{ marginBlock: "24px auto" }}>
           {conn === "error" ? (
             <p style={{ margin: 0 }}>Poll not found. Check the share link or create a new poll.</p>
           ) : (
@@ -1079,88 +640,102 @@ export default function App() {
       )}
 
       {!route.view && route.code && poll && runoff && (
-        <>
+        <main className="poll-room">
           <section className="poll-banner">
-            <div>
+            <div className="poll-meta-row">
+              <span className={`pill ${poll.status === "open" ? "pill-open" : "pill-closed"}`}>
+                {poll.status === "open" ? "Voting open" : "Voting closed"}
+              </span>
+              <span className="ballot-count">
+                <Users size={15} /> {poll.ballots.length} ballot
+                {poll.ballots.length === 1 ? "" : "s"}
+              </span>
+              <span>{poll.candidates.length} choices</span>
+              {isEmailPoll && <span>Email verified</span>}
+              <span className={conn === "synced" ? "live" : ""}>
+                {conn === "synced" ? "Live" : conn === "local" ? "This browser only" : conn}
+              </span>
+            </div>
+            <div className="poll-title-row">
               <h1>{poll.question}</h1>
-              <div className="poll-meta-row">
-                <span className="pill">
-                  {poll.ballots.length} ballot{poll.ballots.length === 1 ? "" : "s"}
-                </span>
-                <span className="pill">{poll.candidates.length} choices</span>
-                <span className="pill">
-                  {runoff.rounds.length} runoff round{runoff.rounds.length === 1 ? "" : "s"}
-                </span>
-                {isEmailPoll && (
-                  <span
-                    className="pill pill-open"
-                    title="Voters confirm their email with a 6-digit code (1 ballot per verified email)"
-                  >
-                    Email Verified
-                  </span>
-                )}
-                {route.local && (
-                  <span className="pill pill-warn" title="Stored locally in this browser">
-                    Local sandbox
-                  </span>
+              <div className="poll-actions">
+                <button className="btn btn-primary" onClick={() => void copyShareLink("vote")}>
+                  <Link2 size={17} />
+                  {conn === "local" ? "Copy local link" : "Copy vote link"}
+                </button>
+                {creatorToken && (
+                  <Dropdown label="Manage" icon={<Settings2 size={16} />} className="manage-menu">
+                    <div className="menu-heading">Creator controls</div>
+                    <button onClick={() => void copyShareLink("manage")}>
+                      <Link2 size={17} /> Copy private creator link
+                    </button>
+                    <button onClick={() => void handleToggleStatus()}>
+                      {poll.status === "open" ? (
+                        <>
+                          <LockKeyhole size={17} /> Close poll
+                        </>
+                      ) : (
+                        <>
+                          <LockKeyholeOpen size={17} /> Reopen poll
+                        </>
+                      )}
+                    </button>
+                  </Dropdown>
                 )}
               </div>
             </div>
           </section>
-
-          {creatorToken && showShareGuide && poll.ballots.length === 0 && (
-            <div className="share-bar">
-              <div className="share-bar-url" title="Vote link to share with participants">
-                <span className="share-bar-label">Share link</span>
-                <code>
-                  {window.location.host}
-                  {window.location.pathname}#p={route.code}
-                  {route.local ? "&mode=local" : ""}
-                </code>
-              </div>
-              <div className="share-bar-actions">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => void copyShareLink("vote")}
-                >
-                  {copiedWhich === "vote" ? "✓ Copied" : "Copy Vote Link"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  title="Private link — lets you close or reopen voting later"
-                  onClick={() => void copyShareLink("manage")}
-                >
-                  {copiedWhich === "manage" ? "✓ Copied" : "Copy Creator Link"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  aria-label="Dismiss share bar"
-                  onClick={() => setShowShareGuide(false)}
-                >
-                  ×
-                </button>
-              </div>
+          {copiedWhich && (
+            <div className="copy-feedback" role="status">
+              <Check size={17} />
+              {copiedWhich === "vote" ? "Link copied" : "Creator link copied"}
             </div>
           )}
+          {creatorToken &&
+            showShareGuide &&
+            poll.status === "open" &&
+            poll.ballots.length === 0 && (
+              <div className="share-bar">
+                {conn === "local" ? (
+                  <span>This poll is saved locally. Its link only works in this browser.</span>
+                ) : (
+                  <span>
+                    <strong>Your poll is ready.</strong> Share the vote link with your group. Keep
+                    your creator link private.
+                  </span>
+                )}
+                <button type="button" aria-label="Dismiss" onClick={() => setShowShareGuide(false)}>
+                  <X size={17} />
+                </button>
+              </div>
+            )}
 
           <div className="room-grid">
-            {/* Left: Cast / Update Ranked Ballot */}
-            <div>
-              <section className="card">
+            <div className="ballots">
+              <section className="card vote-card">
                 <div className="card-head-row">
-                  <h2>{hasVoted ? "Update Ranked Ballot" : "Cast a Ranked Ballot"}</h2>
+                  <h2>{poll.status === "closed" ? "Voting closed" : "Your ballot"}</h2>
                   <button type="button" className="link-btn" onClick={openHelp}>
-                    How ballots work?
+                    {poll.status === "closed" ? "How it works" : "How to vote"}
                   </button>
                 </div>
 
                 {poll.status === "closed" && (
-                  <div className="notice notice-closed">
-                    Voting is closed. Ballots are locked while the final Instant-Runoff tally stands.
-                  </div>
+                  <>
+                    <p className="field-hint">
+                      Ballots are locked. You can still review the count.
+                    </p>
+                    {viewer && (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        disabled={otpBusy}
+                        onClick={handleSignOutEmail}
+                      >
+                        Sign out of {viewer.email}
+                      </button>
+                    )}
+                  </>
                 )}
 
                 {isEmailPoll && !viewer && poll.status === "open" && (
@@ -1172,7 +747,7 @@ export default function App() {
 
                     {!otpSentTo ? (
                       <form onSubmit={e => void handleSendOtp(e)} className="otp-form">
-                        <label htmlFor="otp-email">Your Email Address</label>
+                        <label htmlFor="otp-email">Your email address</label>
                         <div className="otp-row">
                           <input
                             id="otp-email"
@@ -1263,619 +838,313 @@ export default function App() {
                   </div>
                 )}
 
-                <form onSubmit={e => void handleSubmitVote(e)}>
-                  {isEmailPoll ? (
-                    viewer && (
-                      <div className="field">
-                        <div className="mode-banner mode-verified">
-                          <div className="mode-banner-top">
-                            <span className="pill pill-open">VERIFIED EMAIL</span>
-                            <strong>{viewer.email}</strong>
-                            <button
-                              type="button"
-                              className="link-btn"
-                              style={{ marginLeft: "auto" }}
-                              disabled={otpBusy}
-                              onClick={() => void handleSignOutEmail()}
-                            >
-                              Switch email
-                            </button>
-                          </div>
-                          {poll.status === "open" && (
-                            <div className="mode-banner-sub">
-                              {existingBallot
-                                ? `Editing your saved ballot${hasUnsavedEdits ? " · unsaved changes" : " · matches saved ballot"}. Submitting replaces it in place.`
-                                : `Ready to record ballot #${poll.ballots.length + 1} for ${viewer.email}.`}
+                {poll.status === "open" && (
+                  <form onSubmit={e => void handleSubmitVote(e)}>
+                    {isEmailPoll ? (
+                      viewer && (
+                        <div className="field">
+                          <div className="mode-banner mode-verified">
+                            <div className="mode-banner-top">
+                              <span className="pill pill-open">VERIFIED EMAIL</span>
+                              <strong>{viewer.email}</strong>
+                              <button
+                                type="button"
+                                className="link-btn"
+                                style={{ marginLeft: "auto" }}
+                                disabled={otpBusy}
+                                onClick={() => void handleSignOutEmail()}
+                              >
+                                Switch email
+                              </button>
                             </div>
-                          )}
-                        </div>
-
-                        <div style={{ marginTop: 10 }}>
-                          <label htmlFor="voter-display-name">Display Name (optional)</label>
-                          <input
-                            ref={nameInputRef}
-                            id="voter-display-name"
-                            className="text-input"
-                            maxLength={64}
-                            value={displayName}
-                            disabled={poll.status === "closed"}
-                            onChange={e => {
-                              setDisplayName(e.target.value);
-                              setVoteFeedback(null);
-                            }}
-                            placeholder={`Leave blank to show ${viewer.email}`}
-                          />
-                          <p className="field-hint">
-                            Optional — if you enter a display name, your email stays hidden from
-                            other voters in the ballot ledger.
-                          </p>
-                        </div>
-                      </div>
-                    )
-                  ) : (
-                    <div className="field">
-                      <div className="field-label-row">
-                        <label htmlFor="voter-name">Voter Name</label>
-                        {hasVoted && poll.status === "open" && (
-                          <button
-                            type="button"
-                            className="link-btn"
-                            onClick={handleSwitchToNewVoter}
-                          >
-                            + Switch to new voter
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        ref={nameInputRef}
-                        id="voter-name"
-                        className="text-input"
-                        maxLength={64}
-                        value={voterName}
-                        disabled={poll.status === "closed"}
-                        onChange={e => {
-                          setVoterName(e.target.value);
-                          setVoteFeedback(null);
-                        }}
-                        placeholder="e.g. Alice"
-                      />
-
-                      {/* Explicit voter identity mode banner */}
-                      {poll.status === "open" && (
-                        <>
-                          {existingBallot ? (
-                            <div className="mode-banner mode-update">
-                              <div className="mode-banner-top">
-                                <span className="pill pill-sync">UPDATING EXISTING</span>
-                                <span>
-                                  Editing <strong>{existingBallot.voterId}</strong>&apos;s ballot
-                                  {hasUnsavedEdits ? " · unsaved changes" : " · matches saved ballot"}
-                                </span>
-                              </div>
+                            {existingBallot && (
                               <div className="mode-banner-sub">
-                                Submitting replaces <strong>{existingBallot.voterId}</strong>&apos;s
-                                current ranking (total stays {poll.ballots.length}). Use a different
-                                name to add another person.
-                              </div>
-                            </div>
-                          ) : caseMismatchBallot ? (
-                            <div className="mode-banner mode-warn">
-                              <div className="mode-banner-top">
-                                <span className="pill pill-warn">CASE SENSITIVE</span>
-                                <span>
-                                  <strong>{caseMismatchBallot.voterId}</strong> already voted
-                                </span>
-                              </div>
-                              <div className="mode-banner-sub">
-                                Submitting as <code>{trimmedName}</code> will create a{" "}
-                                <strong>separate ballot</strong>.{" "}
-                                <button
-                                  type="button"
-                                  className="inline-link"
-                                  onClick={() =>
-                                    handleSelectVoterFromLedger(
-                                      caseMismatchBallot.voterId,
-                                      caseMismatchBallot.ranking,
-                                    )
-                                  }
-                                >
-                                  Update &ldquo;{caseMismatchBallot.voterId}&rdquo; instead
-                                </button>
-                              </div>
-                            </div>
-                          ) : trimmedName ? (
-                            <div className="mode-banner mode-new">
-                              <div className="mode-banner-top">
-                                <span className="pill pill-open">NEW VOTER</span>
-                                <span>
-                                  Will record ballot #{poll.ballots.length + 1} for{" "}
-                                  <strong>{trimmedName}</strong>
-                                </span>
-                              </div>
-                            </div>
-                          ) : (
-                            <p className="field-hint">
-                              No login needed — each unique name gets 1 ballot. Click any row in the
-                              Ballot Ledger below to edit an existing ballot.
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="field">
-                    <div className="field-label-row">
-                      <label>
-                        Preference Order ({ranking.length} of {poll.candidates.length} ranked)
-                      </label>
-                      {poll.status === "open" && (
-                        <div className="inline-actions">
-                          {unranked.length > 0 && (
-                            <button
-                              type="button"
-                              className="link-btn"
-                              onClick={() => setRanking([...ranking, ...unranked])}
-                            >
-                              + Add remaining
-                            </button>
-                          )}
-                          {ranking.length > 0 && (
-                            <button
-                              type="button"
-                              className="link-btn link-muted"
-                              onClick={() => setRanking([])}
-                            >
-                              Clear
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {ranking.length === 0 ? (
-                      <div className="empty-rank-box">
-                        Click choices below in preference order (1st choice first). You don&apos;t
-                        have to rank every option.
-                      </div>
-                    ) : (
-                      <div className="rank-list">
-                        {ranking.map((cand, idx) => (
-                          <div
-                            key={cand}
-                            className={`rank-item ${idx === 0 ? "rank-top" : ""} ${
-                              dragIdx === idx ? "is-dragging" : ""
-                            } ${dragOverIdx === idx && dragIdx !== idx ? "is-drag-over" : ""}`}
-                            draggable={poll.status === "open"}
-                            onDragStart={() => setDragIdx(idx)}
-                            onDragOver={e => {
-                              e.preventDefault();
-                              if (dragOverIdx !== idx) setDragOverIdx(idx);
-                            }}
-                            onDragLeave={() => {
-                              if (dragOverIdx === idx) setDragOverIdx(null);
-                            }}
-                            onDrop={e => {
-                              e.preventDefault();
-                              handleDropRank(idx);
-                            }}
-                            onDragEnd={() => {
-                              setDragIdx(null);
-                              setDragOverIdx(null);
-                            }}
-                          >
-                            <div className="rank-left">
-                              {poll.status === "open" && (
-                                <span
-                                  className="drag-handle"
-                                  title="Drag to reorder"
-                                  aria-hidden="true"
-                                >
-                                  ⋮⋮
-                                </span>
-                              )}
-                              <span className="rank-num">{ordinal(idx + 1)}</span>
-                              <span>{cand}</span>
-                            </div>
-                            <div className="rank-controls">
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                aria-label={`Move ${cand} up`}
-                                disabled={idx === 0 || poll.status === "closed"}
-                                onClick={() => moveRank(idx, -1)}
-                              >
-                                ↑
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                aria-label={`Move ${cand} down`}
-                                disabled={idx === ranking.length - 1 || poll.status === "closed"}
-                                onClick={() => moveRank(idx, 1)}
-                              >
-                                ↓
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                aria-label={`Remove ${cand}`}
-                                disabled={poll.status === "closed"}
-                                onClick={() => setRanking(ranking.filter(c => c !== cand))}
-                              >
-                                ×
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {unranked.length > 0 && (
-                      <>
-                        <div className="pool-caption">
-                          {ranking.length === 0
-                            ? "Click to pick your 1st choice:"
-                            : `Click to add as ${ordinal(ranking.length + 1)} choice:`}
-                        </div>
-                        <div className="unranked-pool">
-                          {unranked.map(cand => (
-                            <button
-                              key={cand}
-                              type="button"
-                              className="pool-chip"
-                              disabled={poll.status === "closed"}
-                              onClick={() => setRanking([...ranking, cand])}
-                            >
-                              + {cand}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {voteFeedback && (
-                    <div
-                      className={`notice ${
-                        voteFeedback.kind === "ok" ? "notice-ok" : "notice-closed"
-                      }`}
-                    >
-                      {voteFeedback.text}
-                    </div>
-                  )}
-
-                  <div className="submit-row">
-                    <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={
-                        poll.status === "closed" ||
-                        ranking.length === 0 ||
-                        (isEmailPoll ? !viewer : !trimmedName)
-                      }
-                    >
-                      {poll.status === "closed"
-                        ? "Voting Closed"
-                        : isEmailPoll
-                          ? !viewer
-                            ? "Verify Email Above to Submit"
-                            : hasVoted
-                              ? "Update Your Ballot"
-                              : "Submit Verified Ballot"
-                          : hasVoted
-                            ? `Update ${existingBallot?.voterId}'s Ballot`
-                            : trimmedName
-                              ? `Submit Ballot as ${trimmedName}`
-                              : "Submit Ranked Ballot"}
-                    </button>
-                    {hasVoted && !hasUnsavedEdits && (
-                      <span className="recent-meta">Saved in ledger</span>
-                    )}
-                  </div>
-                </form>
-              </section>
-
-              <section className="card">
-                <div className="card-head-row">
-                  <div className="ledger-head-left">
-                    <h2>Ballot Ledger ({poll.ballots.length})</h2>
-                    {activeRound && roundCount > 1 && (
-                      <span className="pill pill-sync">Round {activeRound.round} view</span>
-                    )}
-                  </div>
-                  {poll.ballots.length > 0 && poll.status === "open" && (
-                    <span className="recent-meta">
-                      {isEmailPoll ? "1 verified ballot per email" : "Click a voter to edit"}
-                    </span>
-                  )}
-                </div>
-                {poll.ballots.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-muted)" }}>
-                    No ballots yet. Share the Vote Link or cast the first ballot above!
-                  </p>
-                ) : (
-                  <>
-                    {activeRound && <BallotPillLegend />}
-                    <div className="ballot-ledger">
-                      {poll.ballots.map(b => {
-                        const view = activeRound
-                          ? inspectBallotInRound(b, activeRound, prevActiveRound)
-                          : null;
-                        const label = getBallotLabel(poll, b.voterId);
-                        const isOwnEmailBallot = Boolean(
-                          isEmailPoll &&
-                            viewer &&
-                            (b.voterId === viewer.opaqueId || b.voterId === viewer.email),
-                        );
-                        const isEditing = existingBallot?.voterId === b.voterId;
-                        const canClickRow =
-                          poll.status === "open" && (!isEmailPoll || isOwnEmailBallot);
-                        return (
-                          <button
-                            key={b.voterId}
-                            type="button"
-                            disabled={!canClickRow}
-                            className={`ballot-row ballot-row-btn ${isEditing ? "is-editing" : ""} ${
-                              !canClickRow && isEmailPoll ? "is-readonly-ballot" : ""
-                            } ${
-                              view?.arrivedThisRound
-                                ? "is-just-moved"
-                                : view?.exhaustedThisRound
-                                  ? "is-just-exhausted"
-                                  : view?.exhausted
-                                    ? "is-exhausted"
-                                    : ""
-                            }`}
-                            onClick={() => {
-                              if (isEmailPoll) {
-                                if (isOwnEmailBallot) {
-                                  nameInputRef.current?.scrollIntoView({
-                                    behavior: "smooth",
-                                    block: "center",
-                                  });
-                                }
-                              } else {
-                                handleSelectVoterFromLedger(b.voterId, b.ranking);
-                              }
-                            }}
-                          >
-                            <div className="ballot-row-main">
-                              <div className="ballot-voter-line">
-                                <strong>{label}</strong>
-                                {isOwnEmailBallot && <span className="pill pill-open">you</span>}
-                                {isEditing && !isEmailPoll && (
-                                  <span className="pill pill-sync">editing</span>
-                                )}
-                                {view?.arrivedThisRound && view.previousChoice && (
-                                  <span className="pill pill-sync">
-                                    moved from {view.previousChoice}
-                                  </span>
-                                )}
-                                {view?.exhaustedThisRound && view.previousChoice && (
-                                  <span className="pill pill-warn">
-                                    {view.previousChoice} out · no backups
-                                  </span>
-                                )}
-                              </div>
-                              {view ? (
-                                <BallotPillChain view={view} />
-                              ) : (
-                                <span className="ballot-chain">{b.ranking.join(" → ")}</span>
-                              )}
-                            </div>
-                            {view && (
-                              <div className="ballot-standing">
-                                {view.activeChoice ? (
-                                  <span
-                                    className={`standing-tag ${
-                                      view.transferred ? "standing-transferred" : "standing-first"
-                                    }`}
-                                    title={
-                                      view.transferred
-                                        ? `Higher choice(s) crossed out — counting for ${ordinal(view.rankIndex)} pick in Round ${activeRound?.round}`
-                                        : `Counting for 1st choice in Round ${activeRound?.round}`
-                                    }
-                                  >
-                                    {view.transferred
-                                      ? `↳ ${view.activeChoice} (${ordinal(view.rankIndex)})`
-                                      : `→ ${view.activeChoice}`}
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="standing-tag standing-exhausted"
-                                    title="All ranked choices on this ballot were eliminated"
-                                  >
-                                    exhausted
-                                  </span>
-                                )}
+                                {hasUnsavedEdits
+                                  ? "Changes will replace your saved ballot."
+                                  : "Your ballot is saved."}
                               </div>
                             )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
+                          </div>
+
+                          <div style={{ marginTop: 10 }}>
+                            <label htmlFor="voter-display-name">Display name (optional)</label>
+                            <input
+                              ref={nameInputRef}
+                              id="voter-display-name"
+                              className="text-input"
+                              maxLength={64}
+                              value={displayName}
+                              onChange={e => {
+                                setDisplayName(e.target.value);
+                                setVoteFeedback(null);
+                              }}
+                              placeholder={`Leave blank to show ${viewer.email}`}
+                            />
+                            <p className="field-hint">
+                              Enter a display name to hide your email from other voters. Leave it
+                              blank to show your email.
+                            </p>
+                          </div>
+                        </div>
+                      )
+                    ) : (
+                      <div className="field">
+                        <div className="field-label-row">
+                          <label htmlFor="voter-name">Your name</label>
+                          {hasVoted && (
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={handleSwitchToNewVoter}
+                            >
+                              Switch voter
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          ref={nameInputRef}
+                          id="voter-name"
+                          className="text-input"
+                          maxLength={64}
+                          value={voterName}
+                          onChange={e => {
+                            setVoterName(e.target.value);
+                            setVoteFeedback(null);
+                          }}
+                          placeholder="e.g. Alice"
+                        />
+
+                        {existingBallot ? (
+                          <div className="mode-banner mode-update">
+                            {hasUnsavedEdits ? "You have unsaved changes. " : ""}
+                            Submitting replaces <strong>{existingBallot.voterId}</strong>&apos;s
+                            saved ballot. Use another name for a new ballot.
+                          </div>
+                        ) : caseMismatchBallot ? (
+                          <div className="mode-banner mode-warn">
+                            <div className="mode-banner-top">
+                              <span className="pill pill-warn">CASE SENSITIVE</span>
+                              <span>
+                                <strong>{caseMismatchBallot.voterId}</strong> already voted
+                              </span>
+                            </div>
+                            <div className="mode-banner-sub">
+                              Submitting as <code>{trimmedName}</code> will create a{" "}
+                              <strong>separate ballot</strong>.{" "}
+                              <button
+                                type="button"
+                                className="inline-link"
+                                onClick={() =>
+                                  handleSelectVoterFromLedger(
+                                    caseMismatchBallot.voterId,
+                                    caseMismatchBallot.ranking,
+                                  )
+                                }
+                              >
+                                Update &ldquo;{caseMismatchBallot.voterId}&rdquo; instead
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="field-hint">
+                            Everyone can see the ballots. Reusing a name lets you edit that ballot.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <Ranking
+                      candidates={poll.candidates}
+                      ranking={ranking}
+                      onChange={next => {
+                        setRanking(next);
+                        setVoteFeedback(null);
+                      }}
+                    />
+
+                    {voteFeedback && (
+                      <div
+                        role="status"
+                        className={`notice ${
+                          voteFeedback.kind === "ok" ? "notice-ok" : "notice-closed"
+                        }`}
+                      >
+                        {voteFeedback.text}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-create"
+                      disabled={ranking.length === 0 || (isEmailPoll ? !viewer : !trimmedName)}
+                    >
+                      {isEmailPoll && !viewer
+                        ? "Verify email to submit"
+                        : hasVoted
+                          ? "Update ballot"
+                          : "Submit ballot"}
+                      <ArrowRight size={18} />
+                    </button>
+                  </form>
                 )}
               </section>
-            </div>
 
-            {/* Right: Live Instant-Runoff Breakdown */}
-            <div>
-              <div
-                className={`outcome-card ${
-                  runoff.finalOutcome.tag === "winner"
-                    ? "winner"
-                    : runoff.finalOutcome.tag === "tie"
-                      ? "tie"
-                      : ""
-                }`}
-              >
-                <div className="outcome-kicker">
-                  {poll.status === "closed"
-                    ? "Final Verified Result"
-                    : "Live Standing (updates as ballots arrive)"}
-                </div>
-                {runoff.finalOutcome.tag === "winner" ? (
-                  <>
-                    <div className="outcome-headline">{runoff.finalOutcome.candidate}</div>
-                    <p className="outcome-sub">
-                      Strict majority with <strong>{runoff.finalOutcome.votes}</strong> of{" "}
-                      <strong>{runoff.finalOutcome.activeVotes}</strong> active vote
-                      {runoff.finalOutcome.activeVotes === 1 ? "" : "s"} (
-                      {Math.round(
-                        (runoff.finalOutcome.votes / runoff.finalOutcome.activeVotes) * 100,
+              {poll.ballots.length > 0 && (
+                <section className="card ledger-card">
+                  <div className="card-head-row">
+                    <div className="ledger-head-left">
+                      <h2>Ballot ledger ({poll.ballots.length})</h2>
+                      {activeRound && roundCount > 1 && (
+                        <span className="pill pill-sync">Round {activeRound.round}</span>
                       )}
-                      %, needed {majorityThreshold(runoff.finalOutcome.activeVotes)}) in Round{" "}
-                      {runoff.rounds.length}.
-                    </p>
-                  </>
-                ) : runoff.finalOutcome.tag === "tie" ? (
-                  <>
-                    <div className="outcome-headline">Exact Tie</div>
-                    <p className="outcome-sub">
-                      All remaining active choices tied at {runoff.finalOutcome.votes} vote
-                      {runoff.finalOutcome.votes === 1 ? "" : "s"} each in Round{" "}
-                      {runoff.rounds.length}.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <div className="outcome-headline">Awaiting Ballots</div>
-                    <p className="outcome-sub">
-                      Cast a ranked ballot on the left to watch Instant-Runoff rounds calculate live.
-                    </p>
-                  </>
-                )}
-              </div>
-
-              {poll.ballots.length > 0 && activeRound && (
-                <>
-                  {roundCount > 1 && (
-                    <div className="stepper-box">
-                      <div className="stepper-box-head">
-                        <span className="stepper-hint">
-                          Automatic counting rounds — everyone votes once; step through to watch
-                          ballots shift on the left
-                        </span>
-                        <button
-                          type="button"
-                          className="link-btn"
-                          onClick={() => setShowAllRounds(v => !v)}
-                        >
-                          {showAllRounds ? "Step one round" : `Show all ${roundCount} rounds`}
-                        </button>
-                      </div>
-                      <div className="stepper-bar" style={{ marginBottom: 0 }}>
-                        <div className="stepper-tabs" role="tablist" aria-label="Counting rounds">
-                          {runoff.rounds.map((r, idx) => (
-                            <button
-                              key={r.round}
-                              type="button"
-                              role="tab"
-                              aria-selected={idx === activeRoundIdx}
-                              className={`stepper-tab ${idx === activeRoundIdx ? "is-active" : ""}`}
-                              onClick={() => setInspectedRoundIdx(idx)}
-                            >
-                              Round {r.round}
-                              {r.outcome.tag === "winner" ? " ★" : ""}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="stepper-nav">
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            disabled={activeRoundIdx === 0}
-                            onClick={() => setInspectedRoundIdx(Math.max(0, activeRoundIdx - 1))}
-                          >
-                            ← Prev
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            disabled={activeRoundIdx >= roundCount - 1}
-                            onClick={() =>
-                              setInspectedRoundIdx(Math.min(roundCount - 1, activeRoundIdx + 1))
-                            }
-                          >
-                            Next →
-                          </button>
-                        </div>
-                      </div>
                     </div>
-                  )}
-
-                  {showAllRounds ? (
-                    runoff.rounds.map((r, idx) => (
-                      <RoundCard
-                        key={r.round}
-                        candidates={poll.candidates}
-                        ballots={poll.ballots}
-                        voterLabels={poll.voterLabels}
-                        round={r}
-                        prevRound={idx > 0 ? runoff.rounds[idx - 1] : undefined}
-                        isInspected={roundCount > 1 && idx === activeRoundIdx}
-                        onInspect={roundCount > 1 ? () => setInspectedRoundIdx(idx) : undefined}
-                      />
-                    ))
-                  ) : (
-                    <RoundCard
-                      candidates={poll.candidates}
-                      ballots={poll.ballots}
-                      voterLabels={poll.voterLabels}
-                      round={activeRound}
-                      prevRound={prevActiveRound}
-                    />
-                  )}
-                </>
+                    {poll.status === "open" && (
+                      <span className="recent-meta">
+                        {isEmailPoll ? "1 verified ballot per email" : "Click a voter to edit"}
+                      </span>
+                    )}
+                  </div>
+                  {activeRound && <BallotPillLegend />}
+                  <div className="ballot-ledger">
+                    {poll.ballots.map(b => {
+                      const view = activeRound
+                        ? inspectBallotInRound(b, activeRound, prevActiveRound)
+                        : null;
+                      const label = getBallotLabel(poll, b.voterId);
+                      const isOwnEmailBallot = Boolean(
+                        isEmailPoll &&
+                        viewer &&
+                        (b.voterId === viewer.opaqueId || b.voterId === viewer.email),
+                      );
+                      const isEditing =
+                        poll.status === "open" && existingBallot?.voterId === b.voterId;
+                      const canClickRow =
+                        poll.status === "open" && (!isEmailPoll || isOwnEmailBallot);
+                      return (
+                        <button
+                          key={b.voterId}
+                          type="button"
+                          disabled={!canClickRow}
+                          className={`ballot-row ballot-row-btn ${isEditing ? "is-editing" : ""} ${
+                            !canClickRow && isEmailPoll ? "is-readonly-ballot" : ""
+                          } ${
+                            view?.arrivedThisRound
+                              ? "is-just-moved"
+                              : view?.exhaustedThisRound
+                                ? "is-just-exhausted"
+                                : view?.exhausted
+                                  ? "is-exhausted"
+                                  : ""
+                          }`}
+                          onClick={() => {
+                            if (isEmailPoll) {
+                              if (isOwnEmailBallot) {
+                                nameInputRef.current?.scrollIntoView({
+                                  behavior: "smooth",
+                                  block: "center",
+                                });
+                              }
+                            } else {
+                              handleSelectVoterFromLedger(b.voterId, b.ranking);
+                            }
+                          }}
+                        >
+                          <div className="ballot-row-main">
+                            <div className="ballot-voter-line">
+                              <strong>{label}</strong>
+                              {isOwnEmailBallot && <span className="pill pill-open">you</span>}
+                              {isEditing && !isEmailPoll && (
+                                <span className="pill pill-sync">editing</span>
+                              )}
+                              {view?.arrivedThisRound && view.previousChoice && (
+                                <span className="pill pill-sync">
+                                  moved from {view.previousChoice}
+                                </span>
+                              )}
+                              {view?.exhaustedThisRound && view.previousChoice && (
+                                <span className="pill pill-warn">
+                                  {view.previousChoice} out · no backups
+                                </span>
+                              )}
+                            </div>
+                            {view ? (
+                              <BallotPillChain view={view} />
+                            ) : (
+                              <span className="ballot-chain">{b.ranking.join(" → ")}</span>
+                            )}
+                          </div>
+                          {view && (
+                            <div className="ballot-standing">
+                              {view.activeChoice ? (
+                                <span
+                                  className={`standing-tag ${
+                                    view.transferred ? "standing-transferred" : "standing-first"
+                                  }`}
+                                  title={
+                                    view.transferred
+                                      ? `Higher choice(s) crossed out — counting for ${ordinal(view.rankIndex)} pick in Round ${activeRound?.round}`
+                                      : `Counting for 1st choice in Round ${activeRound?.round}`
+                                  }
+                                >
+                                  {view.transferred
+                                    ? `↳ ${view.activeChoice} (${ordinal(view.rankIndex)})`
+                                    : `→ ${view.activeChoice}`}
+                                </span>
+                              ) : (
+                                <span
+                                  className="standing-tag standing-exhausted"
+                                  title="All ranked choices on this ballot were eliminated"
+                                >
+                                  exhausted
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
               )}
-
-              <div className="proof-footer">
-                <span>
-                  <span className="proof-ok">✓ ballotConservation</span> (
-                  {runoff.rounds.at(-1)?.activeVotes ?? 0} active +{" "}
-                  {runoff.rounds.at(-1)?.exhausted ?? 0} exhausted = {poll.ballots.length})
-                </span>
-                <button type="button" className="link-btn" onClick={openAbout}>
-                  Dafny 53 VCs · Quint + TLC →
-                </button>
-              </div>
             </div>
+
+            <Results
+              poll={poll}
+              runoff={runoff}
+              roundIndex={activeRoundIdx}
+              onSelect={idx => setInspectedRoundIdx(idx === roundCount - 1 ? null : idx)}
+              showAll={showAllRounds}
+              onToggleAll={() => setShowAllRounds(value => !value)}
+              onAbout={openAbout}
+            />
           </div>
-        </>
+        </main>
       )}
 
       <footer className="site-footer">
-        <span>
-          Runoff · built with{" "}
-          <a href="https://lemmascript.org" target="_blank" rel="noopener noreferrer">
-            LemmaScript
-          </a>
-          ,{" "}
-          <a
-            href="https://github.com/midspiral/lemmascript-quint"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            lemmascript-quint
-          </a>
-          , and{" "}
-          <a href="https://quint-lang.org/" target="_blank" rel="noopener noreferrer">
-            Quint
-          </a>
+        <span className="verification">
+          <ShieldCheck size={17} />
+          <span>
+            Verified with{" "}
+            <a href="https://lemmascript.org" target="_blank" rel="noopener noreferrer">
+              LemmaScript
+            </a>{" "}
+            and{" "}
+            <a href="https://quint-lang.org/" target="_blank" rel="noopener noreferrer">
+              Quint
+            </a>
+          </span>
         </span>
         <span className="site-footer-links">
-          <button type="button" className="link-btn" onClick={openAbout}>
+          <button className="footer-about" onClick={openAbout}>
             About
           </button>
-          <span aria-hidden="true">·</span>
           <a
             href="https://github.com/midspiral/runoff-lemmascript"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Source
+            Source code <ArrowUpRight size={15} />
           </a>
         </span>
       </footer>
