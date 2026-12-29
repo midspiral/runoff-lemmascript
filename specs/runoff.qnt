@@ -134,7 +134,7 @@ module runoff {
             if (idx >= 0) ballots.replaceAt(idx, entry)
             else ballots.append(entry)
           val upsertOk = upsertBallot_requires(ballots, voter, ranking) and
-                         upsertBallot_ensures(ballots, voter, ranking, nextBallots)
+                         upsertBallot_ensures((_bs, _who) => idx, ballots, voter, ranking, nextBallots)
           val badAuth = authMode == "email" and (verifiedEmail == "" or verifiedEmail != voter)
           all {
             authMode' = authMode,
@@ -579,7 +579,7 @@ module runoff_exhaustive {
             if (idx >= 0) ballots.replaceAt(idx, entry)
             else ballots.append(entry)
           val upsertOk = upsertBallot_requires(ballots, voter, ranking) and
-                         upsertBallot_ensures(ballots, voter, ranking, nextBallots)
+                         upsertBallot_ensures((_bs, _who) => idx, ballots, voter, ranking, nextBallots)
           val badAuth = authMode == "email" and (verifiedEmail == "" or verifiedEmail != voter)
           all {
             authMode' = authMode,

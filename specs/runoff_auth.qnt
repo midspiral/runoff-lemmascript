@@ -198,7 +198,7 @@ module runoff_auth {
           val hasLabel = buildHasLabel(nextBallots, nextLabels)
           val redacted = redactView(nextBallots, nextLabels)
           val upsertOk = upsertBallot_requires(ballots, claimedVoter, ranking) and
-                         upsertBallot_ensures(ballots, claimedVoter, ranking, nextBallots)
+                         upsertBallot_ensures((_bs, _who) => idx, ballots, claimedVoter, ranking, nextBallots)
           val redactOk = redactBallots_requires("email", nextBallots, opaqueIds, hasLabel) and
                          redactBallots_ensures("email", nextBallots, opaqueIds, hasLabel, redacted) and
                          CANDIDATE_SET.forall(c =>
@@ -544,7 +544,7 @@ module runoff_auth_exhaustive {
           val hasLabel = buildHasLabel(nextBallots, nextLabels)
           val redacted = redactView(nextBallots, nextLabels)
           val upsertOk = upsertBallot_requires(ballots, claimedVoter, ranking) and
-                         upsertBallot_ensures(ballots, claimedVoter, ranking, nextBallots)
+                         upsertBallot_ensures((_bs, _who) => idx, ballots, claimedVoter, ranking, nextBallots)
           val redactOk = redactBallots_requires("email", nextBallots, opaqueIds, hasLabel) and
                          redactBallots_ensures("email", nextBallots, opaqueIds, hasLabel, redacted) and
                          CANDIDATE_SET.forall(c =>
