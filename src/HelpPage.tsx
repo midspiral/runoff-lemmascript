@@ -21,7 +21,7 @@ interface ExampleScenario {
 const EXAMPLES: ExampleScenario[] = [
   {
     id: "full-demo",
-    label: "3-round dinner vote (transfers + exhaustion)",
+    label: "Dinner for six · 3 rounds",
     candidates: ["Ramen", "Tacos", "Sushi", "Wood-Fired Pizza"],
     ballots: [
       { voterId: "Alice", ranking: ["Ramen", "Wood-Fired Pizza", "Tacos"] },
@@ -32,14 +32,14 @@ const EXAMPLES: ExampleScenario[] = [
       { voterId: "Frank", ranking: ["Wood-Fired Pizza"] },
     ],
     roundCaptions: [
-      "Round 1 counts ONLY everyone's 1st choice. Nobody clears 50% (need 4 of 6). Tacos and Wood-Fired Pizza tie for last at 1 vote, so earliest-listed Tacos is eliminated.",
-      "Round 2 crosses out Tacos on every ballot. Watch Erin's ballot slide to her 2nd choice (Sushi)! Sushi now has 3 of 6 (exactly 50% — still not >50%), so Wood-Fired Pizza (1 vote) is eliminated.",
-      "Round 3 crosses out Wood-Fired Pizza. Frank didn't rank any backups, so his ballot becomes exhausted — active votes drop from 6 to 5. Now Sushi's exact same 3 votes are 3 of 5 (60% > 50%) and Sushi wins!",
+      "Round 1 counts first choices. Nobody has the 4 votes needed to win. Tacos and Wood-Fired Pizza tie for last. Tacos comes first on the poll, so it drops out.",
+      "Erin’s vote moves from Tacos to Sushi. Sushi now has exactly half the votes. It needs more than half, so Wood-Fired Pizza drops out.",
+      "Frank only ranked Wood-Fired Pizza, so his ballot has no remaining choice. With 5 ballots still active, Sushi wins with 3 votes (60%).",
     ],
   },
   {
     id: "simple-transfer",
-    label: "Simple 2-round transfer (5 voters)",
+    label: "Dinner for five · 2 rounds",
     candidates: ["Ramen", "Tacos", "Sushi"],
     ballots: [
       { voterId: "Alice", ranking: ["Ramen", "Tacos"] },
@@ -49,8 +49,8 @@ const EXAMPLES: ExampleScenario[] = [
       { voterId: "Erin", ranking: ["Tacos", "Sushi"] },
     ],
     roundCaptions: [
-      "Round 1 counts ONLY everyone's 1st choice: Ramen 2, Sushi 2, Tacos 1. Nobody has >50% (need 3 of 5), so lowest-scoring Tacos is eliminated.",
-      "Round 2 crosses out Tacos. Erin's vote automatically moves to her 2nd choice (Sushi), giving Sushi 3 of 5 (60%) — breaking the 2–2 deadlock without a second vote.",
+      "Ramen and Sushi each get 2 first choices. Tacos gets 1. Since nobody has the 3 votes needed to win, Tacos drops out.",
+      "Erin ranked Sushi second. Her vote moves from Tacos to Sushi, breaking the tie. Sushi wins with 3 of 5 votes (60%).",
     ],
   },
 ];
@@ -76,20 +76,20 @@ export default function HelpPage({ hasReturnPoll, onBack, onOpenAbout }: HelpPag
   };
 
   return (
-    <div className="help-page">
+    <main className="help-page">
       <div className="help-top">
         <button type="button" className="btn btn-sm" onClick={onBack}>
           ← {hasReturnPoll ? "Back to poll" : "Back to home"}
         </button>
       </div>
 
-      <section className="hero help-hero">
+      <section className="help-hero">
         <div className="outcome-kicker">How Runoff Works</div>
-        <h1>Everyone votes once. Rounds happen automatically.</h1>
+        <h1>One ballot, <em>round by round.</em></h1>
         <p>
-          &ldquo;Rounds&rdquo; are <strong>not</strong> separate rounds of voting. Each person
-          submits one ranked list, and Runoff simulates elimination rounds step by step on that exact
-          same set of ballots until one choice clears 50%.
+          Rank your favorites once. If your first choice drops out, your vote moves to
+          your next remaining choice. Counting stops when one choice has more than half
+          the active votes, or all remaining choices tie.
         </p>
       </section>
 
@@ -97,10 +97,9 @@ export default function HelpPage({ hasReturnPoll, onBack, onOpenAbout }: HelpPag
       <section className="card help-section" style={{ marginTop: 0 }}>
         <div className="help-section-head">
           <div>
-            <h2>Step through a real runoff</h2>
+            <h2>Try a dinner vote</h2>
             <p className="help-lead" style={{ marginBottom: 0 }}>
-              Click through the rounds below and watch eliminated choices cross out directly on each
-              ballot.
+              Move through the rounds to see where each vote goes.
             </p>
           </div>
           <div className="templates" style={{ marginBottom: 0 }}>
@@ -109,6 +108,7 @@ export default function HelpPage({ hasReturnPoll, onBack, onOpenAbout }: HelpPag
                 key={ex.id}
                 type="button"
                 className={`template-chip ${ex.id === scenario.id ? "active" : ""}`}
+                aria-pressed={ex.id === scenario.id}
                 onClick={() => selectScenario(ex.id)}
               >
                 {ex.label}
@@ -119,13 +119,12 @@ export default function HelpPage({ hasReturnPoll, onBack, onOpenAbout }: HelpPag
 
         {/* Stepper controls */}
         <div className="stepper-bar">
-          <div className="stepper-tabs" role="tablist" aria-label="Counting rounds">
+          <div className="stepper-tabs" role="group" aria-label="Counting rounds">
             {runoff.rounds.map((r, idx) => (
               <button
                 key={r.round}
                 type="button"
-                role="tab"
-                aria-selected={idx === safeIdx}
+                aria-pressed={idx === safeIdx}
                 className={`stepper-tab ${idx === safeIdx ? "is-active" : ""}`}
                 onClick={() => setStepIdx(idx)}
               >
@@ -167,7 +166,7 @@ export default function HelpPage({ hasReturnPoll, onBack, onOpenAbout }: HelpPag
           <div>
             <div className="example-subhead-row">
               <span className="example-subhead">
-                Same {scenario.ballots.length} ballots — during Round {activeRound.round}
+                {scenario.ballots.length} ballots · Round {activeRound.round}
               </span>
             </div>
             <BallotPillLegend />
@@ -287,8 +286,8 @@ export default function HelpPage({ hasReturnPoll, onBack, onOpenAbout }: HelpPag
             <p className="compare-note">
               <strong>Heads up:</strong> Names are <strong>case-sensitive</strong> (
               <code>Alice</code> vs <code>alice</code> — the form warns you). Click any row in the{" "}
-              <strong>Ballot Ledger</strong> to edit it, or{" "}
-              <strong>+ Switch to new voter</strong> to add someone else on the same device.
+              <strong>Ballot ledger</strong> to edit it, or{" "}
+              <strong>Switch voter</strong> to add someone else on the same device.
             </p>
           </div>
 
@@ -387,6 +386,6 @@ export default function HelpPage({ hasReturnPoll, onBack, onOpenAbout }: HelpPag
           </button>
         </div>
       </section>
-    </div>
+    </main>
   );
 }

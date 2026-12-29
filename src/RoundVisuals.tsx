@@ -10,6 +10,14 @@ import type { Ballot } from "./tally.js";
 
 const MAX_VOTER_CHIPS = 12;
 
+export function ChoiceBadge({ index }: { index: number }) {
+  return (
+    <span aria-hidden="true" className="choice-badge" data-color={index % 4}>
+      {String.fromCharCode(65 + index)}
+    </span>
+  );
+}
+
 export function BallotPillLegend() {
   return (
     <div className="pill-legend" aria-label="Ballot pill legend">
@@ -93,21 +101,26 @@ export function RoundCard({
       }`}
       onClick={onInspect}
     >
-      <div className="round-head">
-        <div>
-          <span className="round-title">Round {round.round}</span>
-          <span className="round-sub">
-            {" "}
-            · need {need} of {round.activeVotes} active (&gt;50%)
+      {ballots.length > 0 && (
+        <div className="round-head">
+          <div>
+            {onInspect ? (
+              <button className="round-title" aria-pressed={isInspected}>
+                Round {round.round}
+              </button>
+            ) : (
+              <span className="round-title">Round {round.round}</span>
+            )}
+            <span className="round-sub"> · {need} to win</span>
+          </div>
+          <span className="pill">
+            {round.activeVotes} active
+            {round.exhausted > 0 ? ` · ${round.exhausted} exhausted` : ""}
           </span>
         </div>
-        <span className="pill">
-          {round.activeVotes} active
-          {round.exhausted > 0 ? ` · ${round.exhausted} exhausted` : ""}
-        </span>
-      </div>
+      )}
 
-      {candidates.map(c => {
+      {candidates.map((c, idx) => {
         const alreadyOut = round.eliminatedBefore.includes(c);
         const votes = round.counts[c] ?? 0;
         const pct = round.activeVotes > 0 ? Math.round((votes / round.activeVotes) * 100) : 0;
@@ -120,11 +133,11 @@ export function RoundCard({
         return (
           <div key={c} className={`bar-row ${alreadyOut ? "eliminated" : ""}`}>
             <div className="bar-label">
-              <span>
-                <strong>{c}</strong>{" "}
-                {isWinner && <span className="pill pill-open">MAJORITY WINNER</span>}
-                {isElimNow && <span className="pill pill-closed">ELIMINATED</span>}
-                {alreadyOut && <span className="recent-meta">(eliminated earlier)</span>}
+              <span className="bar-choice">
+                <ChoiceBadge index={idx} />
+                <strong>{c}</strong> {isWinner && <span className="pill pill-open">Winner</span>}
+                {isElimNow && <span className="pill pill-closed">Eliminated</span>}
+                {alreadyOut && <span className="recent-meta">Out</span>}
               </span>
               <span className="recent-meta">
                 {alreadyOut ? "—" : `${votes} vote${votes === 1 ? "" : "s"} (${pct}%)`}
@@ -135,7 +148,10 @@ export function RoundCard({
                 className={`bar-fill ${isWinner ? "win" : isElimNow ? "elim" : ""}`}
                 style={{ width: `${alreadyOut ? 0 : pct}%` }}
               />
-              <div className="majority-line" title={`50% mark — need ${need} votes to win`} />
+              <div
+                className="majority-line"
+                title="A choice needs more than 50% of active votes to win"
+              />
             </div>
             {!alreadyOut && voters.length > 0 && (
               <div className="voter-chips">
@@ -173,7 +189,7 @@ export function RoundCard({
 
       {attribution.exhausted.length > 0 && (
         <div className="exhausted-strip">
-          <span className="exhausted-label">Exhausted (out of active count):</span>
+          <span className="exhausted-label">Exhausted ballots</span>
           <div className="voter-chips">
             {attribution.exhausted.slice(0, MAX_VOTER_CHIPS).map(e => (
               <span
@@ -216,8 +232,7 @@ export function RoundCard({
                   <>
                     {" "}
                     <span className="tie-break-note">
-                      (Tied at {elimDetail.eliminatedVotes} with {tiedOthers.join(", ")};
-                      earliest-listed option drops first.)
+                      The tie with {tiedOthers.join(", ")} goes against the first option listed.
                     </span>
                   </>
                 )}
@@ -226,13 +241,12 @@ export function RoundCard({
                 <div className="transfer-chips">
                   {elimDetail.transfers.map(t => (
                     <span key={t.to} className="transfer-chip transfer-move">
-                      Next round: +{t.voters.length} → {t.to} (
-                      {t.voters.map(labelOf).join(", ")})
+                      Next round · +{t.voters.length} → {t.to} ({t.voters.map(labelOf).join(", ")})
                     </span>
                   ))}
                   {elimDetail.newlyExhausted.length > 0 && (
                     <span className="transfer-chip transfer-exhaust">
-                      Next round: {elimDetail.newlyExhausted.length} exhausted (
+                      Next round · {elimDetail.newlyExhausted.length} exhausted (
                       {elimDetail.newlyExhausted.map(labelOf).join(", ")})
                     </span>
                   )}
@@ -241,8 +255,8 @@ export function RoundCard({
             </>
           ) : round.outcome.tag === "winner" ? (
             <span>
-              <strong>{round.outcome.candidate}</strong> cleared &gt;50% majority (
-              {round.outcome.votes} of {round.outcome.activeVotes} active votes) — counting stops.
+              <strong>{round.outcome.candidate}</strong> has more than half of the active votes.
+              Counting stops here.
             </span>
           ) : round.outcome.tag === "tie" ? (
             <span>
@@ -250,12 +264,14 @@ export function RoundCard({
               {round.outcome.votes === 1 ? "" : "s"} each — counting stops.
             </span>
           ) : (
-            <span>No active votes.</span>
+            <span>Each ballot counts for its highest remaining choice. A majority wins.</span>
           )}
         </div>
-        <span className="proof-ok" title="active votes + exhausted = total ballots">
-          {round.conserved ? "✓ conserved" : "✗ drift"}
-        </span>
+        {ballots.length > 0 && (
+          <span className="proof-ok" title="active votes + exhausted = total ballots">
+            {round.conserved ? "✓ All ballots counted" : "Count mismatch"}
+          </span>
+        )}
       </div>
     </section>
   );
